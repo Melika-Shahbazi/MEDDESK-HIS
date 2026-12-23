@@ -1,8 +1,17 @@
-"""Turn patients and appointments into FHIR R4 resources (plain dictionaries).
+"""Turn patients and appointments into FHIR R4 resources and save them as JSON.
+
+Run:  python -m meddesk.fhir_export
 
 Field names and codes were checked against https://hl7.org/fhir/R4/.
 FHIR does not allow empty values, so a missing value is left out.
 """
+import json
+from pathlib import Path
+
+from meddesk.appointments import list_appointments
+from meddesk.config import data_folder
+from meddesk.database import create_tables
+from meddesk.patients import list_patients
 
 # Says which system gave the number. example.com shows that it is a demo.
 PATIENT_NUMBER_SYSTEM = "https://example.com/meddesk/patient-number"
@@ -97,3 +106,34 @@ def appointment_resource(appointment: dict) -> dict:
             {"actor": {"display": appointment["doctor_name"]}, "status": answer},
         ],
     })
+
+
+def export_all() -> list[Path]:
+    """Write every record to data/fhir/ and return the file paths.
+
+    Files of an earlier export are deleted first. Otherwise a removed allergy
+    or patient would stay behind in an old file.
+    """
+    resources = []
+    for patient in list_patients():
+        resources.append(patient_resource(patient))
+        resources.extend(allergy_resources(patient))
+    resources.extend(appointment_resource(row) for row in list_appointments())
+
+    folder = data_folder() / "fhir"
+    folder.mkdir(exist_ok=True)
+    for resource_type in ("Patient", "AllergyIntolerance", "Appointment"):
+        for old_file in folder.glob(f"{resource_type}-*.json"):
+            old_file.unlink()
+
+    paths = []
+    for resource in resources:
+        path = folder / f"{resource['resourceType']}-{resource['id']}.json"
+        path.write_text(json.dumps(resource, indent=2, ensure_ascii=False), encoding="utf-8")
+        paths.append(path)
+    return paths
+
+
+if __name__ == "__main__":
+    create_tables()
+    print(f"{len(export_all())} FHIR files saved in {data_folder() / 'fhir'}")
