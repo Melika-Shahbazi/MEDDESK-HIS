@@ -76,7 +76,7 @@ def export_patient_pdf(patient_id: int) -> Path:
         table([
             ["Patient ID", str(patient_id)],
             ["Birth date", f"{display_date(birth_date)} ({age_on(birth_date, clinic_today())} years)"],
-            ["Allergies", allergies],
+            ["Allergy status", allergies],
             ["Gender", GENDERS[patient["gender"]]],
             ["Blood type", value(patient["blood_type"])],
             ["Phone", value(patient["phone"])],
@@ -117,7 +117,7 @@ def export_patient_pdf(patient_id: int) -> Path:
     folder.mkdir(exist_ok=True)
     path = folder / f"patient-{patient_id}.pdf"  # no name in the file name
     SimpleDocTemplate(
-        str(path), pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm,
+        str(path), pagesize=A4, leftMargin=2 * cm - 6, rightMargin=2 * cm - 6,  # ReportLab adds 6 points inside
         topMargin=2.8 * cm, bottomMargin=2 * cm, title="Patient summary", author="MedDesk demo",
     ).build(content, onFirstPage=draw_page_frame, onLaterPages=draw_page_frame)
     return path
