@@ -2,6 +2,7 @@
 from contextlib import closing
 from datetime import date, datetime, time
 
+from meddesk.access import record, require
 from meddesk.clock import clinic_period
 from meddesk.database import connect
 
@@ -32,6 +33,7 @@ def add_appointment(patient_id: int, doctor_id: int, day: date, start: time,
     Raises ValueError with a message for the user when something is wrong, or
     DoubleBooking when the doctor is not free.
     """
+    require("book appointment", patient_id)
     if minutes <= 0:
         raise ValueError("The appointment must last at least 1 minute.")
     if appointment_type not in APPOINTMENT_TYPES:
@@ -75,13 +77,15 @@ def add_appointment(patient_id: int, doctor_id: int, day: date, start: time,
             """,
             (patient_id, doctor_id, status, priority, appointment_type,
              start_at, end_at, reason.strip() or None, notes.strip() or None))
+        record(connection, "Booked appointment", patient_id, f"appointment {cursor.lastrowid}")
         return cursor.lastrowid
 
 
 def cancel_appointment(appointment_id: int) -> None:
     """Cancel an appointment. It stays in the record, with another status."""
+    require("cancel appointment")
     with closing(connect()) as connection, connection:
-        row = connection.execute("SELECT status FROM appointment WHERE appointment_id = ?",
+        row = connection.execute("SELECT status, patient_id FROM appointment WHERE appointment_id = ?",
                                  (appointment_id,)).fetchone()
         if row is None:
             raise ValueError(f"Appointment {appointment_id} does not exist.")
@@ -90,13 +94,20 @@ def cancel_appointment(appointment_id: int) -> None:
                              f"This one is: {STATUSES[row['status']]}.")
         connection.execute("UPDATE appointment SET status = 'cancelled' WHERE appointment_id = ?",
                            (appointment_id,))
+        record(connection, "Cancelled appointment", row["patient_id"],
+               f"appointment {appointment_id}")
 
 
 def list_appointments(patient_id: int | None = None) -> list[dict]:
     """Return appointments with names, earliest first.
 
-    Give a patient number to get only that patient's appointments.
+    Give a patient number to get only that patient's appointments. All
+    appointments together are for the exports only.
     """
+    if patient_id is None:
+        require("export everything")
+    else:
+        require("read appointments", patient_id)
     query = """
         SELECT appointment.*,
                patient.first_name || ' ' || patient.last_name AS patient_name,

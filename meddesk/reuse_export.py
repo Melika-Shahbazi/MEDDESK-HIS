@@ -18,6 +18,7 @@ from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
+from meddesk.access import COMMAND_LINE, record, require, start_session
 from meddesk.appointments import APPOINTMENT_TYPES, PRIORITIES, STATUSES
 from meddesk.config import data_folder
 from meddesk.database import connect, create_tables
@@ -141,6 +142,7 @@ specification. HealthDCAT-AP compliance is not claimed.
 
 def export_for_reuse() -> Path:
     """Write the dataset and its documentation. Return the folder."""
+    require("export everything")
     dataset = read_dataset()
     if not dataset["patients.csv"]:
         raise ValueError("There are no patients to export.")
@@ -162,13 +164,16 @@ def export_for_reuse() -> Path:
             writer.writerows([file_name, *column] for column in columns)
 
     write_report(folder / "report.txt", dataset)
-    record = metadata_record(COLUMNS, len(dataset["patients.csv"]), PRIVACY_NOTICE)
-    (folder / "metadata.ttl").write_text(record, encoding="utf-8")
+    metadata = metadata_record(COLUMNS, len(dataset["patients.csv"]), PRIVACY_NOTICE)
+    (folder / "metadata.ttl").write_text(metadata, encoding="utf-8")
+    with closing(connect()) as connection, connection:
+        record(connection, "Exported data for reuse")
     return folder
 
 
 if __name__ == "__main__":
     create_tables()
+    start_session(COMMAND_LINE)
     try:
         print(f"Pseudonymized dataset saved in {export_for_reuse()}")
         print(PRIVACY_NOTICE)

@@ -6,11 +6,13 @@ Field names and codes were checked against https://hl7.org/fhir/R4/.
 FHIR does not allow empty values, so a missing value is left out.
 """
 import json
+from contextlib import closing
 from pathlib import Path
 
+from meddesk.access import COMMAND_LINE, record, start_session
 from meddesk.appointments import list_appointments
 from meddesk.config import data_folder
-from meddesk.database import create_tables
+from meddesk.database import connect, create_tables
 from meddesk.fhir_validation import fhir_errors
 from meddesk.patients import list_patients
 
@@ -137,9 +139,12 @@ def export_all() -> list[Path]:
         path = folder / f"{resource['resourceType']}-{resource['id']}.json"
         path.write_text(json.dumps(resource, indent=2, ensure_ascii=False), encoding="utf-8")
         paths.append(path)
+    with closing(connect()) as connection, connection:
+        record(connection, "Exported FHIR files")
     return paths
 
 
 if __name__ == "__main__":
     create_tables()
+    start_session(COMMAND_LINE)
     print(f"{len(export_all())} FHIR files saved in {data_folder() / 'fhir'}")

@@ -2,11 +2,25 @@
 from datetime import date
 
 from meddesk import fhir_client
+from meddesk.access import require
 from meddesk.config import fhir_server
 from meddesk.demo_data import is_demo_patient
 from meddesk.fhir_validation import fhir_errors
 from meddesk.patients import (add_patient, get_patient, link_for_patient,
                               patient_for_link, save_fhir_link)
+
+
+def search_server(name: str) -> tuple[list[dict], bool]:
+    """Check that the server speaks FHIR R4, then search."""
+    require("use FHIR server")
+    fhir_client.check_server()
+    return fhir_client.search_patients(name)
+
+
+def read_from_server(server_id: str) -> dict:
+    """Read one patient again, so that the newest version is imported."""
+    require("use FHIR server")
+    return fhir_client.read_patient(server_id)
 
 
 def best_name(resource: dict) -> dict:
@@ -80,6 +94,7 @@ def patient_from_fhir(resource: dict) -> dict:
 
 def import_patient(resource: dict) -> int:
     """Save a patient found on the server. Return the MedDesk number."""
+    require("use FHIR server")
     server, server_id = fhir_server(), resource.get("id")
     if not server_id:
         raise ValueError("This record has no id, so it cannot be imported.")
@@ -91,6 +106,7 @@ def import_patient(resource: dict) -> int:
 
 def check_can_send(patient_id: int) -> dict:
     """Return the patient if sending is allowed, or raise ValueError."""
+    require("use FHIR server", patient_id)
     patient = get_patient(patient_id)
     if patient is None:
         raise ValueError(f"Patient {patient_id} does not exist.")

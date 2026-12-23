@@ -2,6 +2,7 @@
 from contextlib import closing
 from datetime import date
 
+from meddesk.access import OWN_PATIENTS, current_user, record, record_opened, require
 from meddesk.clock import clinic_today
 from meddesk.database import connect
 
@@ -40,7 +41,7 @@ def allergy_summary(patient: dict) -> str:
 
 
 def patient_errors(data: dict) -> dict[str, str]:
-    """Check a new patient. Return {field: how to fix it}, empty if all is well.
+    """Check the data of a patient. Return {field: how to fix it}, empty if all is well.
 
     A form can show each message next to its field.
     """
@@ -71,16 +72,8 @@ def patient_errors(data: dict) -> dict[str, str]:
     return errors
 
 
-def add_patient(data: dict, fhir_link: tuple[str, str] | None = None) -> int:
-    """Check and save a new patient. Return the patient number.
-
-    birth_date is a date. allergies is a list of names, used only when
-    allergy_status is "recorded". Raises ValueError with a message for the
-    user when something is missing or wrong.
-
-    fhir_link is (server, id on that server) for an imported patient. Patient
-    and link are saved together, or not at all.
-    """
+def checked_values(connection, data: dict) -> dict:
+    """Check the data and return {column: value to save}, or raise ValueError."""
     unknown = set(data) - KNOWN_FIELDS
     if unknown:  # a typing mistake in the code must not lose data silently
         raise ValueError(f"Unknown patient fields: {', '.join(sorted(unknown))}")
@@ -97,14 +90,27 @@ def add_patient(data: dict, fhir_link: tuple[str, str] | None = None) -> int:
     values["allergy_status"] = data.get("allergy_status", "not_recorded")
     values["allergies"] = "\n".join(allergy_names(data)) or None
     values["doctor_id"] = data.get("doctor_id")
+    if values["doctor_id"] is not None and not connection.execute(
+            "SELECT 1 FROM doctor WHERE doctor_id = ?", (values["doctor_id"],)).fetchone():
+        raise ValueError(f"Doctor {values['doctor_id']} does not exist. Choose one from the list.")
+    return values
 
-    columns = ", ".join(values)  # fixed names from this file, never user text
-    marks = ", ".join("?" for _ in values)
+
+def add_patient(data: dict, fhir_link: tuple[str, str] | None = None) -> int:
+    """Check and save a new patient. Return the patient number.
+
+    birth_date is a date. allergies is a list of names, used only when
+    allergy_status is "recorded". Raises ValueError with a message for the
+    user when something is missing or wrong.
+
+    fhir_link is (server, id on that server) for an imported patient. Patient
+    and link are saved together, or not at all.
+    """
+    require("register patient")
     with closing(connect()) as connection, connection:
-        doctor_id = values["doctor_id"]
-        if doctor_id is not None and not connection.execute(
-                "SELECT 1 FROM doctor WHERE doctor_id = ?", (doctor_id,)).fetchone():
-            raise ValueError(f"Doctor {doctor_id} does not exist. Choose one from the list.")
+        values = checked_values(connection, data)
+        columns = ", ".join(values)  # fixed names from this file, never user text
+        marks = ", ".join("?" for _ in values)
         # The database gives the next free number: it holds no personal data.
         cursor = connection.execute(
             f"INSERT INTO patient ({columns}) VALUES ({marks})", tuple(values.values()))
@@ -112,19 +118,53 @@ def add_patient(data: dict, fhir_link: tuple[str, str] | None = None) -> int:
             connection.execute(
                 "INSERT INTO fhir_link (server, server_id, patient_id) VALUES (?, ?, ?)",
                 (*fhir_link, cursor.lastrowid))
+        record(connection, "Registered patient", cursor.lastrowid,
+               "from FHIR server" if fhir_link else None)
         return cursor.lastrowid
+
+
+def changed_fields(patient: dict, data: dict) -> dict[str, tuple]:
+    """Compare a saved patient with new data. Return {field: (before, after)}."""
+    with closing(connect()) as connection:
+        values = checked_values(connection, data)
+    return {field: (patient[field], value) for field, value in values.items()
+            if patient[field] != value}
+
+
+def update_patient(patient_id: int, data: dict) -> None:
+    """Check and save changes to a patient. data holds the whole form.
+
+    The audit log gets the names of the changed fields, not their values.
+    """
+    require("edit patient", patient_id)
+    with closing(connect()) as connection, connection:
+        row = connection.execute(
+            "SELECT * FROM patient WHERE patient_id = ?", (patient_id,)).fetchone()
+        if row is None:
+            raise ValueError(f"Patient {patient_id} does not exist.")
+        values = checked_values(connection, data)
+        changed = [field for field, value in values.items() if row[field] != value]
+        if not changed:
+            return
+        columns = ", ".join(f"{field} = ?" for field in changed)  # fixed names from this file
+        connection.execute(f"UPDATE patient SET {columns} WHERE patient_id = ?",
+                           (*(values[field] for field in changed), patient_id))
+        record(connection, "Edited patient", patient_id, ", ".join(changed))
 
 
 def save_fhir_link(server: str, server_id: str, patient_id: int) -> None:
     """Remember which record on a server belongs to this patient."""
+    require("use FHIR server", patient_id)
     with closing(connect()) as connection, connection:
         connection.execute(
             "INSERT INTO fhir_link (server, server_id, patient_id) VALUES (?, ?, ?)",
             (server, server_id, patient_id))
+        record(connection, "Sent to FHIR server", patient_id, server)
 
 
 def patient_for_link(server: str, server_id: str) -> int | None:
     """Return the patient number of a record on a server, or None."""
+    require("use FHIR server")
     with closing(connect()) as connection:
         row = connection.execute(
             "SELECT patient_id FROM fhir_link WHERE server = ? AND server_id = ?",
@@ -134,6 +174,7 @@ def patient_for_link(server: str, server_id: str) -> int | None:
 
 def link_for_patient(server: str, patient_id: int) -> str | None:
     """Return the patient's id on a server, or None if not known there."""
+    require("read patient", patient_id)
     with closing(connect()) as connection:
         row = connection.execute(
             "SELECT server_id FROM fhir_link WHERE server = ? AND patient_id = ?",
@@ -149,31 +190,52 @@ SELECT_PATIENT = """
 
 
 def get_patient(patient_id: int) -> dict | None:
-    """Return one patient, or None if the number does not exist."""
-    with closing(connect()) as connection:
+    """Return one patient, or None if the number does not exist.
+
+    The visit is written in the audit log.
+    """
+    require("read patient", patient_id)
+    with closing(connect()) as connection, connection:
         row = connection.execute(
             SELECT_PATIENT + " WHERE patient_id = ?", (patient_id,)).fetchone()
+        if row is not None:
+            record_opened(connection, patient_id)
     return dict(row) if row else None
 
 
 def list_patients() -> list[dict]:
-    """Return all patients in order of number."""
+    """Return everything about all patients, in order of number. For exports."""
+    require("export everything")
     with closing(connect()) as connection:
         rows = connection.execute(SELECT_PATIENT + " ORDER BY patient_id").fetchall()
     return [dict(row) for row in rows]
 
 
-def search_patients(text: str) -> list[dict]:
-    """Return patients whose full name or number contains the text."""
+def search_patients(text: str = "") -> list[dict]:
+    """Return the patients whose full name or number matches the text.
+
+    Only what a list needs: number, name and birth date. A doctor gets their
+    own patients, and a patient only their own record.
+    """
+    require("read patient")
+    user = current_user()
+    query, values = "SELECT patient_id, first_name, last_name, birth_date FROM patient", {}
+    if user["role"] == "doctor":
+        query, values = f"{query} WHERE {OWN_PATIENTS}", {"doctor": user["doctor_id"]}
+    elif user["role"] == "patient":
+        query, values = f"{query} WHERE patient_id = :own", {"own": user["patient_id"]}
+    with closing(connect()) as connection:
+        rows = connection.execute(query + " ORDER BY patient_id", values).fetchall()
     wanted = text.strip().casefold()  # casefold also handles accented capitals
-    return [patient for patient in list_patients()
-            if wanted in f"{patient['first_name']} {patient['last_name']}".casefold()
-            or wanted == str(patient["patient_id"])]
+    return [dict(row) for row in rows
+            if wanted in f"{row['first_name']} {row['last_name']}".casefold()
+            or wanted == str(row["patient_id"])]
 
 
 def find_same_person(first_name: str, last_name: str, birth_date: date) -> list[int]:
     """Return numbers of patients with the same name and birth date."""
+    require("register patient")
     name = f"{first_name} {last_name}".casefold()
-    return [patient["patient_id"] for patient in list_patients()
+    return [patient["patient_id"] for patient in search_patients()
             if patient["birth_date"] == birth_date.isoformat()
             and f"{patient['first_name']} {patient['last_name']}".casefold() == name]

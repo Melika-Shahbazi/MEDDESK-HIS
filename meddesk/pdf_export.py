@@ -1,4 +1,5 @@
 """Save a summary of one patient as a PDF file."""
+from contextlib import closing
 from datetime import date, datetime
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -11,9 +12,11 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from meddesk.access import record, require
 from meddesk.appointments import PRIORITIES, STATUSES, list_appointments
 from meddesk.clock import age_on, clinic_today, display_date
 from meddesk.config import data_folder
+from meddesk.database import connect
 from meddesk.patients import GENDERS, allergy_summary, get_patient
 
 FONT_FOLDER = Path(__file__).parent / "ui" / "fonts"
@@ -50,6 +53,7 @@ def table(rows: list[list[str]], widths: list[float], header: bool = False) -> T
 
 def export_patient_pdf(patient_id: int) -> Path:
     """Write the summary to data/pdf/ and return its path."""
+    require("save PDF", patient_id)
     patient = get_patient(patient_id)
     if patient is None:
         raise ValueError(f"Patient {patient_id} does not exist.")
@@ -120,4 +124,6 @@ def export_patient_pdf(patient_id: int) -> Path:
         str(path), pagesize=A4, leftMargin=2 * cm - 6, rightMargin=2 * cm - 6,  # ReportLab adds 6 points inside
         topMargin=2.8 * cm, bottomMargin=2 * cm, title="Patient summary", author="MedDesk demo",
     ).build(content, onFirstPage=draw_page_frame, onLaterPages=draw_page_frame)
+    with closing(connect()) as connection, connection:
+        record(connection, "Saved PDF", patient_id)
     return path
