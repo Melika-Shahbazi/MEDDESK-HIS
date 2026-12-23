@@ -1,6 +1,7 @@
 """Use the window as a person would: type, select, click."""
 import copy
 import os
+from contextlib import closing
 from datetime import date, timedelta
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # no window on the screen
@@ -10,13 +11,13 @@ from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from meddesk.clock import age_on, clinic_today, display_date
-from meddesk.database import create_tables
-from meddesk.demo_data import load_demo_data
-from meddesk.patients import get_patient, list_patients
 from meddesk.appointments import list_appointments
-from meddesk.ui import booking_dialog, fhir_page, patients_page, register_page
-from meddesk.ui.main_window import MainWindow
+from meddesk.database import connect
+from meddesk.patients import get_patient, search_patients
+from meddesk.ui import booking_dialog, edit_dialog, fhir_page, main_window, patients_page, register_page, users_page
+from meddesk.ui.workspace import Workspace
 from meddesk.ui.theme import apply_theme
+from meddesk.users import log_in
 from tests.test_fhir_client import FOUND
 
 
@@ -28,12 +29,14 @@ def application():
 
 
 @pytest.fixture
-def window(application, server):
-    load_demo_data()
+def window(application, server, people):
+    """The screens of the reception, after a login."""
     server.patients["abc-1"] = copy.deepcopy(FOUND)
-    window = MainWindow()
+    log_in("reception", people["reception"])
+    window = Workspace()
     window.show()
     yield window
+    window.wait_for_tasks()
     window.close()
 
 
@@ -48,9 +51,8 @@ def answers(monkeypatch):
 
     reply.agree = True
     shown_and_reply = (shown, reply)
-    monkeypatch.setattr(patients_page, "confirm", reply)
-    monkeypatch.setattr(fhir_page, "confirm", reply)
-    monkeypatch.setattr(register_page, "confirm", reply)
+    for page in (patients_page, fhir_page, register_page, edit_dialog, users_page, main_window):
+        monkeypatch.setattr(page, "confirm", reply)
     return shown_and_reply
 
 
@@ -84,9 +86,9 @@ def test_dates_and_ages():
 
 
 @pytest.mark.parametrize("row, name, allergies", [
-    (0, "Alma Demobirch", "⚠  Allergies: Penicillin"),
-    (1, "Alma Demobirk", "?  Allergies not recorded"),
-    (3, "Celia Demostone", "✓  No known allergies"),
+    (0, "Alma Demobirch", "Allergies: Penicillin"),
+    (1, "Alma Demobirk", "Allergies not recorded"),
+    (3, "Celia Demostone", "No known allergies"),
 ])
 def test_wristband_identifies_the_patient(window, row, name, allergies):
     page = window.patients_page
@@ -120,13 +122,13 @@ def test_search_and_import(window, answers):
     assert not page.import_button.isEnabled()  # nothing is chosen for the user
     page.results.setCurrentRow(0)
     page.import_button.click()
-    wait_for(lambda: len(list_patients()) == 21)
+    wait_for(lambda: len(search_patients()) == 21)
     assert "Import Alba Mia Demoimport, born 07 Mar 1988" in answers[0][0]
     # The window now shows the new patient, and says what is missing.
     band = window.patients_page.wristband
     assert window.pages.currentWidget() is window.patients_page
     assert band.name.text() == "Alba Mia Demoimport"
-    assert band.allergies.text() == "?  Allergies not recorded"
+    assert band.allergies.text() == "Allergies not recorded"
     assert "ask the patient" in window.patients_page.message.text()
 
 
@@ -136,7 +138,7 @@ def test_keyboard_focus_does_not_choose_a_patient(window):
     assert not window.patients_page.wristband.isVisible()
     page = search_server(window, "demoimport")
     assert page.results.hasFocus()
-    assert page.selected_item() is None
+    assert page.results.selected_value() is None
     page.import_selected()  # must do nothing
     assert not page.busy()
 
@@ -148,7 +150,7 @@ def test_import_can_be_cancelled(window, answers):
     page.import_button.click()
     wait_for(lambda: not page.busy())
     assert "Nothing was imported" in page.message.text()
-    assert len(list_patients()) == 20
+    assert len(search_patients()) == 20
 
 
 def test_import_warns_about_the_same_person(window, answers, server):
@@ -177,7 +179,7 @@ def test_send_names_the_patient_and_saves_the_link(window, answers, server):
     page.list.setCurrentRow(3)  # the user opens another patient meanwhile
     wait_for(lambda: "is now on the server" in page.message.text())
     assert "Send Alma Demobirch, born 05 Apr 1990, ID 1" in answers[0][0]
-    assert page.message.text() == "✓  Alma Demobirch is now on the server, with id new-2."
+    assert page.message.text() == "Alma Demobirch is now on the server, with id new-2."
     assert page.wristband.name.text() == "Celia Demostone"
     assert server.patients["new-2"]["name"][0]["family"] == "Demobirch"
 
@@ -194,17 +196,18 @@ def test_names_are_shown_as_plain_text(window, server, answers):
     page = search_server(window, "demo")
     page.results.setCurrentRow(0)
     page.import_button.click()
-    wait_for(lambda: len(list_patients()) == 21)
+    wait_for(lambda: len(search_patients()) == 21)
     assert get_patient(21)["last_name"] == "<b>Demo</b>"
     label = window.patients_page.wristband.name
     assert label.textFormat().name == "PlainText"
 
 
-def test_empty_database_explains_what_to_do(application):
-    create_tables()
-    window = MainWindow()
+def test_empty_database_explains_what_to_do(window):
+    with closing(connect()) as connection, connection:
+        connection.execute("PRAGMA foreign_keys = OFF")
+        connection.execute("DELETE FROM patient")
+    window.patients_page.refresh()
     assert "No patients yet" in window.patients_page.count.text()
-    window.close()
 
 
 def test_controls_are_large_enough_and_have_names(window):
@@ -221,7 +224,7 @@ def test_controls_are_large_enough_and_have_names(window):
 def fill(page, **values):
     """Type values into the form of a page."""
     for name, value in values.items():
-        control = page.fields[name].control
+        control = getattr(page, "form", page).fields[name].control
         if hasattr(control, "select_value"):
             control.select_value(value)
         elif hasattr(control, "setPlainText"):
@@ -235,8 +238,8 @@ def test_register_a_patient(window):
     window.open_page(page)
     fill(page, first_name="Tara", last_name="Demotest", birth_date="07 03 1988",
          gender="female", phone="+00 9", doctor_id=2, blood_type="O-", notes="Line 1")
-    assert "07 Mar 1988, " in page.fields["birth_date"].hint.text()
-    page.fields["allergies"].control.buttons["recorded"].click()
+    assert "07 Mar 1988, " in page.form.fields["birth_date"].hint.text()
+    page.form.fields["allergies"].control.buttons["recorded"].click()
     fill(page, allergy_list="Latex\n\nAspirin")
     page.save()
     patient = get_patient(21)
@@ -249,30 +252,30 @@ def test_register_a_patient(window):
     assert window.pages.currentWidget() is window.patients_page
     assert window.patients_page.wristband.name.text() == "Tara Demotest"
     # The next patient starts with an empty form.
-    assert page.fields["first_name"].control.text() == ""
-    assert page.fields["allergies"].control.value() == "not_recorded"
+    assert page.form.fields["first_name"].control.text() == ""
+    assert page.form.fields["allergies"].control.value() == "not_recorded"
 
 
 def test_registration_errors_are_next_to_the_fields(window):
     page = window.register_page
     window.open_page(page)
     fill(page, first_name="Tara", birth_date="31 02 1988")
-    page.fields["allergies"].control.buttons["recorded"].click()
+    page.form.fields["allergies"].control.buttons["recorded"].click()
     QApplication.processEvents()  # let Qt activate the window
     page.save()
-    shown = {name for name, field in page.fields.items() if field.error.isVisible()}
+    shown = {name for name, field in page.form.fields.items() if field.error.isVisible()}
     assert shown == {"last_name", "birth_date", "gender", "allergy_list"}
     assert "4 fields" in page.message.text()
-    assert page.fields["last_name"].control.hasFocus()  # the first wrong field
-    assert page.fields["first_name"].control.text() == "Tara"  # nothing is lost
-    assert len(list_patients()) == 20
+    assert page.form.fields["last_name"].control.hasFocus()  # the first wrong field
+    assert page.form.fields["first_name"].control.text() == "Tara"  # nothing is lost
+    assert len(search_patients()) == 20
 
 
 def test_hidden_allergy_list_is_not_saved(window):
     page = window.register_page
     fill(page, first_name="Tara", last_name="Demotest", birth_date="07 03 1988", gender="female",
          allergy_list="Latex")
-    page.fields["allergies"].control.buttons["none_known"].click()
+    page.form.fields["allergies"].control.buttons["none_known"].click()
     page.save()
     assert (get_patient(21)["allergy_status"], get_patient(21)["allergies"]) == ("none_known", None)
 
@@ -283,7 +286,7 @@ def test_registering_the_same_person_needs_a_confirmation(window, answers):
     fill(page, first_name="alma", last_name="DEMOBIRCH", birth_date="05 04 1990", gender="female")
     page.save()
     assert "(ID 1)" in answers[0][0]
-    assert len(list_patients()) == 20
+    assert len(search_patients()) == 20
 
 
 @pytest.fixture
@@ -334,10 +337,12 @@ def test_booking_errors(booking):
 
 def test_cancel_an_appointment(window, answers):
     page = window.patients_page
-    patient_id = next(a["patient_id"] for a in list_appointments() if a["status"] == "booked")
+    patient_id = next(p["patient_id"] for p in search_patients() if any(
+        a["status"] == "booked" for a in list_appointments(p["patient_id"])))
     page.show_patient(patient_id, "")
+    page.tabs.setCurrentWidget(page.appointments_tab)
     QApplication.processEvents()  # Qt shows new rows a moment later
-    buttons = [b for b in page.scroll.findChildren(QPushButton) if b.isVisible()]
+    buttons = [b for b in page.appointments_tab.findChildren(QPushButton) if b.isVisible()]
     open_before = [a for a in list_appointments(patient_id) if a["status"] in ("booked", "pending")]
     assert len(buttons) == len(open_before)
     buttons[0].click()
@@ -361,7 +366,7 @@ def test_save_pdf_names_the_patient(window, answers, monkeypatch, temporary_data
 def test_mouse_wheel_does_not_change_a_choice(window):
     from PySide6.QtCore import QPoint, QPointF, Qt
     from PySide6.QtGui import QWheelEvent
-    control = window.register_page.fields["gender"].control
+    control = window.register_page.form.fields["gender"].control
     control.select_value("female")
     event = QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120),
                         Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,

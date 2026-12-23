@@ -5,21 +5,15 @@ from PySide6.QtWidgets import (QDialog, QGridLayout, QHBoxLayout, QScrollArea,
                                QVBoxLayout, QWidget)
 
 from meddesk.appointments import APPOINTMENT_TYPES, PRIORITIES, DoubleBooking, add_appointment
-from meddesk.clock import display_date
+from meddesk.clock import display_day
 from meddesk.config import CLINIC_TIME_ZONE
 from meddesk.doctors import list_doctors
 from meddesk.ui.form import Choice, DateField, Field, TextArea, show_errors, show_first_error
 from meddesk.ui.widgets import Message, Wristband, button, text_label
 
-DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 # Every quarter of an hour, from 08:00 to 17:45. As text, because Qt would turn
 # Python times into its own type.
 START_TIMES = [f"{hour:02}:{minute:02}" for hour in range(8, 18) for minute in (0, 15, 30, 45)]
-
-
-def describe_day(day: date) -> str:
-    """Show the weekday too: it reveals a wrong date."""
-    return f"{DAYS[day.weekday()]} {display_date(day)}"
 
 
 class BookingDialog(QDialog):
@@ -40,7 +34,7 @@ class BookingDialog(QDialog):
             "doctor": Field("Doctor", Choice(doctors, first="Choose"), required=True),
             "type": Field("Type", Choice([(t, t) for t in APPOINTMENT_TYPES], first="Choose"),
                           required=True),
-            "day": DateField("Date", describe_day),
+            "day": DateField("Date", display_day),
             "start": Field("Start", Choice([(t, t) for t in START_TIMES],
                                            first="Choose"), required=True),
             "minutes": Field("Length", Choice([(f"{m} minutes", m) for m in (15, 30, 45, 60)]),
@@ -69,7 +63,7 @@ class BookingDialog(QDialog):
 
         buttons = QHBoxLayout()
         name = f"{patient['first_name']} {patient['last_name']}"
-        self.save_button = button(f"Book for {name}", self.save, primary=True)
+        self.save_button = button(f"Book for {name}", self.save, primary=True, picture="calendar")
         buttons.addWidget(self.save_button)
         buttons.addWidget(button("Close without booking", self.reject))
         buttons.addStretch()
@@ -132,4 +126,4 @@ class BookingDialog(QDialog):
     def summary(self) -> str:
         """Describe the booking, for the message after it."""
         start = self.fields["start"].control.currentData()
-        return f"{describe_day(self.fields['day'].value())} at {start}"
+        return f"{display_day(self.fields['day'].value())} at {start}"

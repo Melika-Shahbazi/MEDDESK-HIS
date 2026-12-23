@@ -42,6 +42,20 @@ def display_date(day: date) -> str:
     return f"{day.day:02} {MONTHS[day.month - 1]} {day.year}"
 
 
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def display_day(day: date) -> str:
+    """Return a date with its weekday, which reveals a wrong date."""
+    return f"{DAYS[day.weekday()]} {display_date(day)}"
+
+
+def display_time(timestamp: str) -> str:
+    """Return a saved date and time, such as "11 Jan 2027 at 09:00"."""
+    moment = datetime.fromisoformat(timestamp)
+    return f"{display_date(moment.date())} at {moment:%H:%M}"
+
+
 def age_on(birth_date: date, day: date) -> int:
     """Return the age in full years on a given day."""
     birthday_still_to_come = (day.month, day.day) < (birth_date.month, birth_date.day)

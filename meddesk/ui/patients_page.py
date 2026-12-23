@@ -1,105 +1,154 @@
-"""The list of patients, with the details of the selected one."""
-from datetime import date, datetime
+"""The list of patients, with the details of the selected one.
+
+Reception and doctors both use this page. Each sees only the buttons and tabs
+of their role; the functions behind them check the role again.
+"""
+from datetime import date
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QDialog, QFormLayout, QHBoxLayout, QLineEdit, QListWidget,
-                               QListWidgetItem, QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLineEdit, QScrollArea, QTabWidget,
+                               QVBoxLayout, QWidget)
 
+from meddesk.access import may
 from meddesk.appointments import (OPEN_STATUSES, STATUSES, cancel_appointment,
                                   list_appointments)
-from meddesk.clock import display_date
+from meddesk.clock import display_date, display_time
 from meddesk.config import fhir_server
 from meddesk.fhir_transfer import check_can_send, send_demo_patient
+from meddesk.notes import add_note, list_notes
 from meddesk.patients import GENDERS, get_patient, link_for_patient, search_patients
 from meddesk.pdf_export import export_patient_pdf
 from meddesk.ui.background import BackgroundTask
 from meddesk.ui.booking_dialog import BookingDialog
-from meddesk.ui.widgets import Message, Wristband, button, confirm, text_label
+from meddesk.ui.edit_dialog import EditDialog
+from meddesk.ui.form import Field, TextArea
+from meddesk.ui.widgets import (Message, PersonList, Wristband, button, card, confirm, status,
+                                text_label)
 
-
-def appointment_time(appointment: dict) -> str:
-    start = datetime.fromisoformat(appointment["start_at"])
-    return f"{display_date(start.date())} at {start:%H:%M}"
+# How each appointment status looks
+STATUS_KINDS = {"pending": "warning", "booked": "info", "fulfilled": "ok",
+                "cancelled": "off", "noshow": "alert"}
 
 
 def patient_name(patient: dict) -> str:
     return f"{patient['first_name']} {patient['last_name']}"
 
 
+def scrolling_tab() -> tuple[QScrollArea, QVBoxLayout]:
+    """Create a tab that scrolls. Return it with the layout to fill."""
+    content = QWidget()
+    layout = QVBoxLayout(content)
+    layout.setContentsMargins(0, 16, 12, 4)
+    layout.setSpacing(12)
+    area = QScrollArea()
+    area.setWidgetResizable(True)
+    area.setWidget(content)
+    return area, layout
+
+
+def empty_layout(layout) -> None:
+    """Remove everything from a layout."""
+    while layout.count():
+        item = layout.takeAt(0)
+        if item.widget():
+            item.widget().hide()  # deleteLater() waits: do not show it meanwhile
+            item.widget().deleteLater()
+
+
 class PatientsPage(QWidget):
-    def __init__(self):
+    def __init__(self, title: str = "Patients"):
         super().__init__()
         self.patient = None  # the patient on the screen
         self.task = None     # the background work, if any
+        self.drafts = {}     # patient number -> note that is not saved yet
 
         # Left: search and list
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda _text: self.refresh())
-        search_label = text_label("&Search by name or patient ID")
+        search_label = text_label("&Search by name or patient ID", "label")
         search_label.setTextFormat(Qt.TextFormat.AutoText)  # shows & as a shortcut
         search_label.setBuddy(self.search)
         self.count = text_label(role="muted")
-        self.list = QListWidget()
-        self.list.setAccessibleName("Patients")
-        self.list.setWordWrap(True)
+        self.list = PersonList("Patients")
         self.list.itemSelectionChanged.connect(self.show_selected)
 
         left = QVBoxLayout()
         left.setSpacing(8)  # otherwise it takes the wide spacing of the page
-        left.addWidget(text_label("Patients", "title"))
+        left.addWidget(text_label(title, "title"))
         left.addWidget(search_label)
         left.addWidget(self.search)
         left.addWidget(self.count)
         left.addWidget(self.list, 1)
 
-        # Right: the wristband stays in place, the details below it scroll
+        # Right: the wristband and the actions stay in place, the tabs scroll
         self.message = Message()
         self.wristband = Wristband()
         self.empty = text_label("Select a patient in the list.", "muted")
-        self.details = QFormLayout()
-        self.details.setVerticalSpacing(10)
-        self.details.setHorizontalSpacing(24)
-        self.appointments = QVBoxLayout()  # one row per appointment
-        self.appointments.setSpacing(8)
         self.actions = QWidget()
         action_row = QHBoxLayout(self.actions)
         action_row.setContentsMargins(0, 0, 0, 0)
-        self.book_button = button("Book appointment", self.book, primary=True)
-        self.pdf_button = button("Save PDF", self.save_pdf)
-        self.send_button = button("Send to FHIR server", self.send)
-        for item in (self.book_button, self.pdf_button, self.send_button):
+        self.book_button = button("Book appointment", self.book, primary=True, picture="calendar")
+        self.edit_button = button("Edit", self.edit, picture="edit")
+        self.pdf_button = button("Save PDF", self.save_pdf, picture="save")
+        self.send_button = button("Send to FHIR server", self.send, picture="server")
+        for item, action in [(self.book_button, "book appointment"),
+                             (self.edit_button, "edit patient"), (self.pdf_button, "save PDF"),
+                             (self.send_button, "use FHIR server")]:
             action_row.addWidget(item)
+            item.setVisible(may(action))
         action_row.addStretch()
-        detail_widget = QWidget()
-        detail_layout = QVBoxLayout(detail_widget)
-        detail_layout.setContentsMargins(0, 12, 0, 0)
-        detail_layout.addLayout(self.details)
-        detail_layout.addSpacing(12)
-        detail_layout.addWidget(text_label("Appointments", "heading"))
-        detail_layout.addLayout(self.appointments)
-        detail_layout.addStretch()
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setWidget(detail_widget)
-        self.scroll.setAccessibleName("Patient details")
+
+        self.tabs = QTabWidget()
+        self.tabs.setAccessibleName("Patient details")
+        overview, overview_layout = scrolling_tab()
+        self.cards = QHBoxLayout()
+        self.cards.setSpacing(16)
+        overview_layout.addLayout(self.cards)
+        overview_layout.addStretch()
+        self.tabs.addTab(overview, "Overview")
+        self.appointments_tab, appointments_layout = scrolling_tab()
+        self.appointments = QVBoxLayout()  # one card per appointment
+        self.appointments.setSpacing(10)
+        appointments_layout.addLayout(self.appointments)
+        appointments_layout.addStretch()
+        self.tabs.addTab(self.appointments_tab, "Appointments")
+        self.note = None
+        if may("read notes"):
+            self.tabs.addTab(self.build_notes_tab(), "Clinical notes")
 
         right = QVBoxLayout()
-        right.setSpacing(10)
+        right.setSpacing(12)
         right.addWidget(self.wristband)
         right.addWidget(self.message)
-        right.addWidget(self.empty)
-        right.addWidget(self.scroll, 1)
         right.addWidget(self.actions)
+        right.addWidget(self.empty)
+        right.addWidget(self.tabs, 1)
         right.addStretch()
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setContentsMargins(28, 24, 28, 24)
         layout.setSpacing(28)
         layout.addLayout(left, 2)
-        layout.addLayout(right, 3)
+        layout.addLayout(right, 4)
         self.refresh()
+
+    def build_notes_tab(self) -> QWidget:
+        """Create the tab for doctors: write a note, and read the earlier ones."""
+        area, layout = scrolling_tab()
+        self.note = Field("New note", TextArea(), required=True)
+        self.note_button = button("Save note", self.save_note, primary=True)
+        row = QHBoxLayout()
+        row.addWidget(self.note_button)
+        row.addWidget(text_label("A saved note cannot be changed or deleted.", "muted"), 1)
+        self.notes = QVBoxLayout()
+        self.notes.setSpacing(10)
+        layout.addWidget(self.note)
+        layout.addLayout(row)
+        layout.addLayout(self.notes)
+        layout.addStretch()
+        return area
 
     def refresh(self) -> None:
         """Fill the list again, and keep the selected patient if possible."""
@@ -110,10 +159,9 @@ class PatientsPage(QWidget):
         self.list.clear()
         for patient in patients:
             born = display_date(date.fromisoformat(patient["birth_date"]))
-            item = QListWidgetItem(f"{patient['last_name']}, {patient['first_name']}\n"
-                                   f"Born {born}, ID {patient['patient_id']}")
-            item.setData(Qt.ItemDataRole.UserRole, patient["patient_id"])
-            self.list.addItem(item)
+            item = self.list.add_person(
+                patient["patient_id"], f"{patient['last_name']}, {patient['first_name']}",
+                f"Born {born}", f"ID {patient['patient_id']}")
             if patient["patient_id"] == selected:
                 self.list.setCurrentItem(item)
         self.list.blockSignals(False)
@@ -122,86 +170,174 @@ class PatientsPage(QWidget):
             self.count.setText(f"{len(patients)} patient{'s' if len(patients) > 1 else ''}")
         elif self.search.text().strip():
             self.count.setText("No patient matches. Check the spelling, or clear the search.")
-        else:
+        elif may("register patient"):
             self.count.setText("No patients yet. Register one, or add invented ones "
                                "with: python -m meddesk.demo_data")
+        else:
+            self.count.setText("No patients yet. A patient appears here when they are "
+                               "registered with you, or have an appointment with you.")
         self.show_selected()
 
     def show_selected(self) -> None:
-        """Show the patient of the highlighted row, or the empty state.
-
-        Not currentItem(): Qt also sets it when nobody chose a row.
-        """
-        items = self.list.selectedItems()
-        number = items[0].data(Qt.ItemDataRole.UserRole) if items else None
-        if self.patient is None or self.patient["patient_id"] != number:
+        """Show the patient of the highlighted row, or the empty state."""
+        number = self.list.selected_value()
+        previous = self.patient["patient_id"] if self.patient else None
+        if previous != number:
             self.message.clear_text()  # it was about another patient
+            self.keep_draft(previous)
         self.patient = get_patient(number) if number is not None else None
         shown = self.patient is not None
-        for widget in (self.wristband, self.scroll, self.actions):
+        for widget in (self.wristband, self.tabs, self.actions):
             widget.setVisible(shown)
         self.empty.setVisible(not shown)
         if shown:
             self.wristband.show_patient(self.patient)
             self.show_details()
             self.show_appointments()
+            if self.note is not None:
+                self.show_notes(new_patient=previous != number)
 
     def show_details(self) -> None:
-        while self.details.rowCount():
-            self.details.removeRow(0)
+        empty_layout(self.cards)
         patient = self.patient
         address = ", ".join(part for part in (
             patient["address"], patient["postcode"], patient["city"]) if part)
         contact = ", ".join(part for part in (
             patient["contact_name"], patient["contact_relation"], patient["contact_phone"]) if part)
-        server_id = link_for_patient(fhir_server(), patient["patient_id"])
-        for label, value in [
-            ("Gender", GENDERS[patient["gender"]]),
-            ("Phone", patient["phone"]),
-            ("Email", patient["email"]),
-            ("Address", address),
-            ("Emergency contact", contact),
-            ("Doctor", patient["doctor_name"]),
-            ("Insurance", patient["insurance"]),
-            ("Blood type", patient["blood_type"]),
-            ("Notes", patient["notes"]),
-            ("FHIR server", f"Known there with id {server_id}" if server_id else "Not linked"),
+        # An invisible space (U+200B) lets a long address continue on the next line.
+        email = (patient["email"] or "").replace("@", "\u200b@")
+        care = [("Doctor", patient["doctor_name"]), ("Insurance", patient["insurance"]),
+                ("Blood type", patient["blood_type"]),
+                ("Notes from the reception", patient["notes"])]
+        if may("use FHIR server"):
+            server_id = link_for_patient(fhir_server(), patient["patient_id"])
+            care.append(("FHIR server", f"Known there with id {server_id}" if server_id
+                         else "Not linked"))
+        for heading, facts in [
+            ("Personal details", [("Gender", GENDERS[patient["gender"]]),
+                                  ("Phone", patient["phone"]), ("Email", email),
+                                  ("Address", address), ("Emergency contact", contact)]),
+            ("Care", care),
         ]:
-            name = text_label(label, "muted")
-            name.setAlignment(Qt.AlignmentFlag.AlignTop)
-            self.details.addRow(name, text_label(value or "Not recorded"))
+            frame, layout = card()
+            layout.addWidget(text_label(heading, "heading"))
+            for label, value in facts:
+                pair = QVBoxLayout()
+                pair.setSpacing(0)
+                pair.addWidget(text_label(label, "muted"))
+                pair.addWidget(text_label(value or "Not recorded"))
+                layout.addLayout(pair)
+            layout.addStretch()
+            self.cards.addWidget(frame, 1)
 
     def show_appointments(self) -> None:
-        """Show one row per appointment. Open ones have a Cancel button."""
-        while self.appointments.count():
-            self.appointments.takeAt(0).widget().deleteLater()
+        """Show one card per appointment. Open ones have a Cancel button."""
+        empty_layout(self.appointments)
         appointments = list_appointments(self.patient["patient_id"])
+        self.tabs.setTabText(1, f"Appointments ({len(appointments)})")
         for appointment in appointments:
-            row = QWidget()
-            layout = QHBoxLayout(row)
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.addWidget(text_label(
-                f"{appointment_time(appointment)}: {STATUSES[appointment['status']]}\n"
-                f"{appointment['appointment_type']} with {appointment['doctor_name']}"), 1)
-            if appointment["status"] in OPEN_STATUSES:
-                cancel = button("Cancel", lambda a=appointment: self.cancel(a))
-                cancel.setAccessibleName(f"Cancel appointment of {appointment_time(appointment)}")
-                layout.addWidget(cancel)
-            self.appointments.addWidget(row)
+            frame, layout = card()
+            row = QHBoxLayout()
+            row.setSpacing(12)
+            text = QVBoxLayout()
+            text.setSpacing(2)
+            time = display_time(appointment["start_at"])
+            text.addWidget(text_label(time, "heading"))
+            text.addWidget(text_label(
+                f"{appointment['appointment_type']} with {appointment['doctor_name']}"))
+            row.addLayout(text, 1)
+            row.addWidget(status(STATUS_KINDS[appointment["status"]],
+                                 STATUSES[appointment["status"]]), 0,
+                          Qt.AlignmentFlag.AlignVCenter)
+            if appointment["status"] in OPEN_STATUSES and may("cancel appointment"):
+                cancel = button("Cancel", lambda a=appointment: self.cancel(a), danger=True)
+                cancel.setAccessibleName(f"Cancel appointment of {time}")
+                row.addWidget(cancel)
+            layout.addLayout(row)
+            self.appointments.addWidget(frame)
         if not appointments:
             self.appointments.addWidget(text_label("No appointments yet.", "muted"))
+
+    def show_notes(self, new_patient: bool) -> None:
+        """Show the notes of the patient, and the draft that belongs to them."""
+        number = self.patient["patient_id"]
+        if new_patient:
+            self.note.clear_error()
+            self.note.label.setText(f"New note for {patient_name(self.patient)}")
+            self.note.control.setAccessibleName(self.note.label.text())
+            self.note.control.setPlainText(self.drafts.pop(number, ""))
+        empty_layout(self.notes)
+        notes = list_notes(number)
+        self.tabs.setTabText(2, f"Clinical notes ({len(notes)})")
+        for note in notes:
+            frame, layout = card()
+            layout.setSpacing(4)
+            layout.addWidget(text_label(
+                f"{display_time(note['written_at'])}, {note['doctor_name']}", "muted"))
+            layout.addWidget(text_label(note["text"]))
+            self.notes.addWidget(frame)
+        if not notes:
+            self.notes.addWidget(text_label("No notes yet.", "muted"))
+
+    def keep_draft(self, number: int | None) -> None:
+        """Keep an unsaved note with its own patient, when another one is opened.
+
+        Otherwise the text could be saved for the wrong patient.
+        """
+        if number is None or self.note is None:
+            return
+        text = self.note.control.toPlainText()
+        if text.strip():
+            self.drafts[number] = text
+        self.note.control.clear()
+
+    def unsaved(self) -> bool:
+        """Return True if a note was typed and not saved."""
+        return bool(self.drafts) or (
+            self.note is not None and bool(self.note.control.toPlainText().strip()))
+
+    def save_note(self) -> None:
+        """Save the note, after a confirmation that names the patient."""
+        text, name = self.note.control.toPlainText(), patient_name(self.patient)
+        if not text.strip():
+            self.note.show_error("Write the note first.")
+            self.note.control.setFocus()
+            return
+        self.note.clear_error()
+        if not confirm(self, "Save note",
+                       f"Save this note for {name}, ID {self.patient['patient_id']}?\n\n"
+                       "It cannot be changed or deleted afterwards.", f"Save for {name}",
+                       keep="Keep editing"):
+            return
+        try:
+            add_note(self.patient["patient_id"], text)
+        except ValueError as error:
+            self.message.show_text("alert", f"Not saved. {error}")
+            return
+        self.note.control.clear()
+        self.show_notes(new_patient=False)
+        self.message.show_text("ok", f"Note saved for {name}.")
 
     def book(self) -> None:
         """Open the booking window for the patient on the screen."""
         dialog = BookingDialog(self, self.patient)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.refresh()
+            self.tabs.setCurrentWidget(self.appointments_tab)
             self.message.show_text(
                 "ok", f"Booked for {patient_name(self.patient)}: {dialog.summary()}.")
 
+    def edit(self) -> None:
+        """Open the window to edit the patient on the screen."""
+        dialog = EditDialog(self, self.patient)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.refresh()
+            name = patient_name(self.patient) if self.patient else dialog.name
+            self.message.show_text("ok", f"The changes to {name} were saved.")
+
     def cancel(self, appointment: dict) -> None:
         """Cancel one appointment, after a confirmation."""
-        what = f"{appointment_time(appointment)} with {appointment['doctor_name']}"
+        what = f"{display_time(appointment['start_at'])} with {appointment['doctor_name']}"
         if not confirm(self, "Cancel appointment",
                        f"Cancel the appointment of {appointment['patient_name']}, "
                        f"ID {appointment['patient_id']}, on {what}?",
@@ -226,7 +362,7 @@ class PatientsPage(QWidget):
             return
         try:
             path = export_patient_pdf(number)
-        except OSError as error:  # for example a full disk
+        except (OSError, ValueError) as error:  # for example a full disk
             self.message.show_text("alert", f"The PDF was not saved: {error}")
             return
         self.message.show_text("ok", f"PDF of {name} saved: {path}")

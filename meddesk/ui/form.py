@@ -24,6 +24,9 @@ class Choice(QComboBox):
         event.ignore()  # the page scrolls instead
 
     def select_value(self, value) -> None:
+        """Select a value. One that is not in the list is added, never lost."""
+        if value is not None and self.findData(value) == -1:
+            self.addItem(str(value), value)
         self.setCurrentIndex(max(0, self.findData(value)))
 
 
@@ -43,11 +46,12 @@ class Field(QWidget):
         super().__init__()
         self.control = control
         name = label if required else f"{label} (optional)"
-        self.label = text_label(name)
+        self.label = text_label(name, "label")
         self.label.setBuddy(control)
         control.setAccessibleName(name)
         self.hint = text_label(hint, "muted")
-        self.hint.setVisible(bool(hint))
+        if not hint:  # never show(): it would open as a window of its own here
+            self.hint.hide()
         self.error = Message()
 
         layout = QVBoxLayout(self)
@@ -101,6 +105,9 @@ class RadioChoice(QWidget):
             layout.addWidget(self.buttons[value])
         self.buttons[selected].setChecked(True)
         self.setFocusProxy(self.buttons[selected])
+
+    def select_value(self, value: str) -> None:
+        self.buttons[value].setChecked(True)
 
     def value(self) -> str:
         return next(value for value, item in self.buttons.items() if item.isChecked())

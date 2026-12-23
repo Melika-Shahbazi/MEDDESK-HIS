@@ -2,22 +2,15 @@
 from datetime import date
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QHBoxLayout, QLineEdit, QVBoxLayout, QWidget)
 
 from meddesk.clock import display_date
 from meddesk.config import fhir_server
-from meddesk.fhir_client import check_server, read_patient, search_patients
-from meddesk.fhir_transfer import import_patient, patient_from_fhir, summary
+from meddesk.fhir_transfer import (import_patient, patient_from_fhir, read_from_server,
+                                   search_server, summary)
 from meddesk.patients import find_same_person
 from meddesk.ui.background import BackgroundTask
-from meddesk.ui.widgets import Message, button, confirm, text_label
-
-
-def search_server(name: str) -> tuple[list[dict], bool]:
-    """Check that the server speaks FHIR R4, then search."""
-    check_server()
-    return search_patients(name)
+from meddesk.ui.widgets import Message, PersonList, button, confirm, text_label
 
 
 def birth_text(birth_date: str) -> str:
@@ -37,23 +30,22 @@ class FhirPage(QWidget):
 
         self.name = QLineEdit()
         self.name.returnPressed.connect(self.search)
-        name_label = text_label("&Name on the server")
+        name_label = text_label("&Name on the server", "label")
         name_label.setTextFormat(Qt.TextFormat.AutoText)  # shows & as a shortcut
         name_label.setBuddy(self.name)
-        self.search_button = button("Search", self.search, primary=True)
+        self.search_button = button("Search", self.search, primary=True, picture="search")
         self.message = Message()
-        self.results = QListWidget()
-        self.results.setAccessibleName("Patients found on the server")
-        self.results.setWordWrap(True)
+        self.results = PersonList("Patients found on the server")
         self.results.itemSelectionChanged.connect(self.update_buttons)
-        self.import_button = button("Import selected patient", self.import_selected, primary=True)
+        self.import_button = button("Import selected patient", self.import_selected, primary=True,
+                                    picture="add-person")
 
         search_row = QHBoxLayout()
         search_row.addWidget(self.name, 1)
         search_row.addWidget(self.search_button)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
+        layout.setContentsMargins(28, 24, 28, 24)
         layout.setSpacing(10)
         layout.addWidget(text_label("Find a patient on a FHIR server", "title"))
         layout.addWidget(text_label(
@@ -70,18 +62,9 @@ class FhirPage(QWidget):
     def busy(self) -> bool:
         return self.task is not None
 
-    def selected_item(self) -> QListWidgetItem | None:
-        """Return the highlighted row.
-
-        Not currentItem(): when the list gets the keyboard focus, Qt makes the
-        first row current without highlighting it, so nobody chose it.
-        """
-        items = self.results.selectedItems()
-        return items[0] if items else None
-
     def update_buttons(self) -> None:
         self.search_button.setEnabled(not self.busy())
-        self.import_button.setEnabled(not self.busy() and self.selected_item() is not None)
+        self.import_button.setEnabled(not self.busy() and self.results.selected_value() is not None)
 
     def start(self, when_done, function, *arguments) -> None:
         """Run a function in the background, then call when_done(result)."""
@@ -109,10 +92,10 @@ class FhirPage(QWidget):
         patients, more = found
         for resource in patients:
             patient = summary(resource)
-            item = QListWidgetItem(f"{patient['name']}\n{birth_text(patient['birth_date'])}, "
-                                   f"{patient['gender']}, server id {patient['id']}")
-            item.setData(Qt.ItemDataRole.UserRole, patient["id"])
-            self.results.addItem(item)
+            self.results.add_person(
+                patient["id"], patient["name"],
+                f"{birth_text(patient['birth_date'])}, {patient['gender']}",
+                f"Server id {patient['id']}")
         if not patients:
             self.message.show_text("info", "No patient found. Try only the family name.")
         elif more:
@@ -124,12 +107,12 @@ class FhirPage(QWidget):
             self.results.setFocus()
 
     def import_selected(self) -> None:
-        item = self.selected_item()
-        if self.busy() or item is None:
+        server_id = self.results.selected_value()
+        if self.busy() or server_id is None:
             return
         self.message.show_text("info", "Reading the record...")
         # Read it again, so that the newest version is imported.
-        self.start(self.confirm_import, read_patient, item.data(Qt.ItemDataRole.UserRole))
+        self.start(self.confirm_import, read_from_server, server_id)
 
     def confirm_import(self, resource: dict) -> None:
         try:
