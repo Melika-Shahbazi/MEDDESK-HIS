@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QStackedWidget, QVBoxL
 from meddesk.access import current_user
 from meddesk.ui.audit_page import AuditPage
 from meddesk.ui.fhir_page import FhirPage
+from meddesk.ui.hl7_page import Hl7Page
 from meddesk.ui.icons import set_icon
 from meddesk.ui.my_appointments_page import MyAppointmentsPage
 from meddesk.ui.patients_page import PatientsPage
@@ -80,15 +81,19 @@ class Workspace(QWidget):
     def build_pages(self, role: str) -> list[tuple[str, str, QWidget]]:
         """Return (title, icon, page) for what this role can do."""
         self.patients_page = self.register_page = self.fhir_page = None
+        self.hl7_page = None
         if role == "reception":
             self.patients_page = PatientsPage()
             self.register_page = RegisterPage()
             self.register_page.registered.connect(self.open_patient)
             self.fhir_page = FhirPage()
             self.fhir_page.imported.connect(self.open_patient)
+            self.hl7_page = Hl7Page()
+            self.hl7_page.opened.connect(self.open_patient)
             return [("Patients", "people", self.patients_page),
                     ("Register patient", "add-person", self.register_page),
-                    ("FHIR server", "server", self.fhir_page)]
+                    ("FHIR server", "server", self.fhir_page),
+                    ("HL7 messages", "message", self.hl7_page)]
         if role == "doctor":
             self.patients_page = PatientsPage("My patients")
             return [("My patients", "people", self.patients_page)]
@@ -109,7 +114,7 @@ class Workspace(QWidget):
         (page.search if page is self.patients_page else self.group.checkedButton()).setFocus()
 
     def open_patient(self, patient_id: int, message: str) -> None:
-        """Show a patient that was just registered or imported."""
+        """Show a patient that was just registered, imported or changed."""
         self.open_page(self.patients_page)
         self.patients_page.show_patient(patient_id, message)
 
@@ -120,6 +125,8 @@ class Workspace(QWidget):
 
     def wait_for_tasks(self) -> None:
         """Wait for network calls: at most a few seconds, they have a time limit."""
+        if self.hl7_page is not None:
+            self.hl7_page.stop_receiver()
         for page in (self.patients_page, self.fhir_page):
             if page is not None and page.task is not None:
                 page.task.wait()

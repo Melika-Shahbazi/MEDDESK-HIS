@@ -41,7 +41,7 @@ def shown_text(widget) -> str:
 
 
 @pytest.mark.parametrize("username, titles", [
-    ("reception", ["Patients", "Register patient", "FHIR server"]),
+    ("reception", ["Patients", "Register patient", "FHIR server", "HL7 messages"]),
     ("ada", ["My patients"]),
     ("alma", ["My appointments"]),
     ("admin", ["Users", "Audit log"]),

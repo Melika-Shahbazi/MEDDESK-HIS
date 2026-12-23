@@ -14,7 +14,7 @@ from meddesk.clock import age_on, clinic_today, display_date
 from meddesk.appointments import list_appointments
 from meddesk.database import connect
 from meddesk.patients import get_patient, search_patients
-from meddesk.ui import booking_dialog, edit_dialog, fhir_page, main_window, patients_page, register_page, users_page
+from meddesk.ui import booking_dialog, edit_dialog, fhir_page, hl7_page, main_window, patients_page, register_page, users_page
 from meddesk.ui.workspace import Workspace
 from meddesk.ui.theme import apply_theme
 from meddesk.users import log_in
@@ -51,7 +51,8 @@ def answers(monkeypatch):
 
     reply.agree = True
     shown_and_reply = (shown, reply)
-    for page in (patients_page, fhir_page, register_page, edit_dialog, users_page, main_window):
+    for page in (patients_page, fhir_page, register_page, edit_dialog, users_page, main_window,
+                 hl7_page):
         monkeypatch.setattr(page, "confirm", reply)
     return shown_and_reply
 

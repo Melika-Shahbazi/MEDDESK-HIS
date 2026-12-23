@@ -11,6 +11,21 @@ from meddesk.ui.patient_form import PatientForm
 from meddesk.ui.widgets import Message, Wristband, button, confirm, text_label
 
 
+def describe_value(field: str, value) -> str:
+    """Return a saved value in the words of the screen."""
+    if field == "allergy_status":
+        return ALLERGY_STATUSES[value]
+    if value is None:
+        return "nothing"
+    if field == "gender":
+        return GENDERS[value]
+    if field == "birth_date":
+        return display_date(date.fromisoformat(value))
+    if field == "doctor_id":
+        return next(d["name"] for d in list_doctors() if d["doctor_id"] == value)
+    return ", ".join(str(value).splitlines())
+
+
 class EditDialog(QDialog):
     """Edits the patient on its wristband. That patient cannot change."""
 
@@ -41,20 +56,6 @@ class EditDialog(QDialog):
         layout.addWidget(self.form, 1)
         layout.addLayout(buttons)
 
-    def describe(self, field: str, value) -> str:
-        """Return a saved value in the words of the screen."""
-        if field == "allergy_status":
-            return ALLERGY_STATUSES[value]
-        if value is None:
-            return "nothing"
-        if field == "gender":
-            return GENDERS[value]
-        if field == "birth_date":
-            return display_date(date.fromisoformat(value))
-        if field == "doctor_id":
-            return next(d["name"] for d in list_doctors() if d["doctor_id"] == value)
-        return ", ".join(str(value).splitlines())
-
     def save(self) -> None:
         """Show what changes, before and after, and save it if the user agrees."""
         problem = self.form.check()
@@ -74,7 +75,7 @@ class EditDialog(QDialog):
         labels = {name: field.label.text().removesuffix(" (optional)")
                   for name, field in self.form.fields.items()}
         labels.update(allergy_status="Allergy status", allergies="Allergies")
-        lines = [f"{labels[field]}: {self.describe(field, before)}  →  {self.describe(field, after)}"
+        lines = [f"{labels[field]}: {describe_value(field, before)}  →  {describe_value(field, after)}"
                  for field, (before, after) in changes.items()]
         text = (f"Change the record of {self.name}, ID {self.patient['patient_id']}?\n\n"
                 + "\n".join(lines))

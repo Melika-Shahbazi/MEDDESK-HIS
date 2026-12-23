@@ -14,8 +14,9 @@ from meddesk.access import may
 from meddesk.appointments import (OPEN_STATUSES, STATUSES, cancel_appointment,
                                   list_appointments)
 from meddesk.clock import display_date, display_time
-from meddesk.config import fhir_server
+from meddesk.config import fhir_server, hl7_destination
 from meddesk.fhir_transfer import check_can_send, send_demo_patient
+from meddesk.hl7_inbox import check_can_send_hl7, last_sent, send_patient
 from meddesk.notes import add_note, list_notes
 from meddesk.patients import GENDERS, get_patient, link_for_patient, search_patients
 from meddesk.pdf_export import export_patient_pdf
@@ -89,18 +90,27 @@ class PatientsPage(QWidget):
         self.wristband = Wristband()
         self.empty = text_label("Select a patient in the list.", "muted")
         self.actions = QWidget()
-        action_row = QHBoxLayout(self.actions)
-        action_row.setContentsMargins(0, 0, 0, 0)
+        action_rows = QVBoxLayout(self.actions)  # two rows leave room for the list
+        action_rows.setContentsMargins(0, 0, 0, 0)
+        action_rows.setSpacing(8)
+        first_row, second_row = QHBoxLayout(), QHBoxLayout()
+        action_rows.addLayout(first_row)
+        action_rows.addLayout(second_row)
         self.book_button = button("Book appointment", self.book, primary=True, picture="calendar")
         self.edit_button = button("Edit", self.edit, picture="edit")
         self.pdf_button = button("Save PDF", self.save_pdf, picture="save")
         self.send_button = button("Send to FHIR server", self.send, picture="server")
-        for item, action in [(self.book_button, "book appointment"),
-                             (self.edit_button, "edit patient"), (self.pdf_button, "save PDF"),
-                             (self.send_button, "use FHIR server")]:
-            action_row.addWidget(item)
+        self.hl7_button = button("Send HL7 message", self.send_hl7, picture="message")
+        for row, item, action in [
+                (first_row, self.book_button, "book appointment"),
+                (first_row, self.edit_button, "edit patient"),
+                (first_row, self.pdf_button, "save PDF"),
+                (second_row, self.send_button, "use FHIR server"),
+                (second_row, self.hl7_button, "use HL7")]:
+            row.addWidget(item)
             item.setVisible(may(action))
-        action_row.addStretch()
+        first_row.addStretch()
+        second_row.addStretch()
 
         self.tabs = QTabWidget()
         self.tabs.setAccessibleName("Patient details")
@@ -225,6 +235,10 @@ class PatientsPage(QWidget):
             server_id = link_for_patient(fhir_server(), patient["patient_id"])
             care.append(("FHIR server", f"Known there with id {server_id}" if server_id
                          else "Not linked"))
+        if may("use HL7"):
+            sent = last_sent(patient["patient_id"])
+            care.append(("Last HL7 message", f"{display_time(sent['at'])}: {sent['status']}"
+                         if sent else "None sent"))
         for heading, facts in [
             ("Personal details", [("Gender", GENDERS[patient["gender"]]),
                                   ("Phone", patient["phone"]), ("Email", email),
@@ -437,12 +451,36 @@ class PatientsPage(QWidget):
                        "If this is a public server, everyone can read the record. "
                        "Allergies and appointments are not sent.", f"Send {name}"):
             return
+        self.start_sending(name, send_demo_patient, patient["patient_id"],
+                           "is now on the server, with id")
+
+    def send_hl7(self) -> None:
+        """Send an HL7 message about the patient on the screen, after a confirmation."""
+        try:
+            patient = check_can_send_hl7(self.patient["patient_id"])
+        except ValueError as error:
+            self.message.show_text("warning", str(error))
+            return
+        name = patient_name(patient)
+        born = display_date(date.fromisoformat(patient["birth_date"]))
+        host, port = hl7_destination()
+        if not confirm(self, "Send HL7 message",
+                       f"Send {name}, born {born}, ID {patient['patient_id']}, "
+                       f"to {host}:{port}?\n\nThe message has the name, birth date, gender, "
+                       "contact details and emergency contact. Allergies and appointments are "
+                       "not sent.", f"Send {name}"):
+            return
+        self.start_sending(name, send_patient, patient["patient_id"], "was")
+
+    def start_sending(self, name: str, function, patient_id: int, words: str) -> None:
+        """Send in the background. The success message is: name, words, result."""
         self.send_button.setEnabled(False)
+        self.hl7_button.setEnabled(False)
         self.message.show_text("info", f"Sending {name}...")
-        self.task = BackgroundTask(send_demo_patient, patient["patient_id"])
+        self.task = BackgroundTask(function, patient_id)
         # The messages name the patient, because another one may be open by then.
         self.task.succeeded.connect(
-            lambda server_id: self.finish("ok", f"{name} is now on the server, with id {server_id}."))
+            lambda result: self.finish("ok", f"{name} {words} {result}."))
         self.task.failed.connect(lambda text: self.finish("alert", f"{name}: {text}"))
         self.task.start()
 
@@ -450,5 +488,6 @@ class PatientsPage(QWidget):
         self.task.wait()  # the thread must be over before we let go of it
         self.task = None
         self.send_button.setEnabled(True)
+        self.hl7_button.setEnabled(True)
         self.refresh()
         self.message.show_text(kind, text)
