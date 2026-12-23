@@ -35,12 +35,15 @@ def required_text(data: dict, field: str, label: str) -> str:
     return value
 
 
-def add_patient(data: dict) -> int:
+def add_patient(data: dict, fhir_link: tuple[str, str] | None = None) -> int:
     """Check and save a new patient. Return the patient number.
 
     birth_date is a date. allergies is a list of names, used only when
     allergy_status is "recorded". Raises ValueError with a message for the
     user when something is missing or wrong.
+
+    fhir_link is (server, id on that server) for an imported patient. Patient
+    and link are saved together, or not at all.
     """
     unknown = set(data) - KNOWN_FIELDS
     if unknown:  # a typing mistake in the code must not lose data silently
@@ -84,7 +87,37 @@ def add_patient(data: dict) -> int:
         # The database gives the next free number: it holds no personal data.
         cursor = connection.execute(
             f"INSERT INTO patient ({columns}) VALUES ({marks})", tuple(values.values()))
+        if fhir_link is not None:
+            connection.execute(
+                "INSERT INTO fhir_link (server, server_id, patient_id) VALUES (?, ?, ?)",
+                (*fhir_link, cursor.lastrowid))
         return cursor.lastrowid
+
+
+def save_fhir_link(server: str, server_id: str, patient_id: int) -> None:
+    """Remember which record on a server belongs to this patient."""
+    with closing(connect()) as connection, connection:
+        connection.execute(
+            "INSERT INTO fhir_link (server, server_id, patient_id) VALUES (?, ?, ?)",
+            (server, server_id, patient_id))
+
+
+def patient_for_link(server: str, server_id: str) -> int | None:
+    """Return the patient number of a record on a server, or None."""
+    with closing(connect()) as connection:
+        row = connection.execute(
+            "SELECT patient_id FROM fhir_link WHERE server = ? AND server_id = ?",
+            (server, server_id)).fetchone()
+    return row["patient_id"] if row else None
+
+
+def link_for_patient(server: str, patient_id: int) -> str | None:
+    """Return the patient's id on a server, or None if not known there."""
+    with closing(connect()) as connection:
+        row = connection.execute(
+            "SELECT server_id FROM fhir_link WHERE server = ? AND patient_id = ?",
+            (server, patient_id)).fetchone()
+    return row["server_id"] if row else None
 
 
 # Every read adds the name of the patient's usual doctor.
@@ -107,3 +140,19 @@ def list_patients() -> list[dict]:
     with closing(connect()) as connection:
         rows = connection.execute(SELECT_PATIENT + " ORDER BY patient_id").fetchall()
     return [dict(row) for row in rows]
+
+
+def search_patients(text: str) -> list[dict]:
+    """Return patients whose full name or number contains the text."""
+    wanted = text.strip().casefold()  # casefold also handles accented capitals
+    return [patient for patient in list_patients()
+            if wanted in f"{patient['first_name']} {patient['last_name']}".casefold()
+            or wanted == str(patient["patient_id"])]
+
+
+def find_same_person(first_name: str, last_name: str, birth_date: date) -> list[int]:
+    """Return numbers of patients with the same name and birth date."""
+    name = f"{first_name} {last_name}".casefold()
+    return [patient["patient_id"] for patient in list_patients()
+            if patient["birth_date"] == birth_date.isoformat()
+            and f"{patient['first_name']} {patient['last_name']}".casefold() == name]

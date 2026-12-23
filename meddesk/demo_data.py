@@ -152,6 +152,15 @@ def add_appointments(connection, doctor_ids: list[int], patient_ids: list[int],
             )
 
 
+def is_demo_patient(patient: dict) -> bool:
+    """Return True only for the invented people in the list above.
+
+    Only they may be sent to a public server.
+    """
+    invented = {(first, last, birth_date) for first, last, birth_date, *_ in PATIENTS}
+    return (patient["first_name"], patient["last_name"], patient["birth_date"]) in invented
+
+
 def load_demo_data(reset: bool = False) -> bool:
     """Add the demo data. Return False if the database already holds data."""
     if reset:

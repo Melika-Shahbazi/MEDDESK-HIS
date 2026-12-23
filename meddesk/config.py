@@ -27,3 +27,13 @@ def data_folder() -> Path:
 def database_path() -> Path:
     """Return the path of the database file."""
     return data_folder() / "meddesk.db"
+
+
+def fhir_server() -> str:
+    """Return the address of the FHIR R4 server.
+
+    The default is a public test server: everyone can read what is sent there.
+    MEDDESK_FHIR_SERVER names another one.
+    """
+    address = os.environ.get("MEDDESK_FHIR_SERVER") or "https://hapi.fhir.org/baseR4"
+    return address.rstrip("/")

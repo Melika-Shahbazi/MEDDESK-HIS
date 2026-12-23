@@ -71,6 +71,16 @@ CREATE TABLE IF NOT EXISTS appointment (
     CHECK (datetime(end_at) > datetime(start_at))
 );
 
+-- Which patient is which record on a FHIR server. The primary key stops the
+-- same record from being imported twice.
+CREATE TABLE IF NOT EXISTS fhir_link (
+    server      TEXT NOT NULL,  -- address of the server
+    server_id   TEXT NOT NULL,  -- the patient's id on that server
+    patient_id  INTEGER NOT NULL REFERENCES patient (patient_id),
+    PRIMARY KEY (server, server_id),
+    UNIQUE (server, patient_id)
+);
+
 -- Indexes make the two most common lookups fast.
 CREATE INDEX IF NOT EXISTS appointment_by_patient ON appointment (patient_id);
 CREATE INDEX IF NOT EXISTS appointment_by_doctor ON appointment (doctor_id, start_at);
