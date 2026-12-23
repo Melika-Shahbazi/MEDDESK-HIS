@@ -9,7 +9,7 @@ pseudonymized dataset for research.
 > **Not for clinical use.** This is a portfolio demo. Every patient, doctor and
 > clinic in it is invented.
 
-![Patient list, with a hospital wristband that shows name, birth date, ID and allergies](docs/images/patients.png)
+![Reception: the patient list, the open patient with allergies in red, and the appointments](docs/images/patients.png)
 
 ## What it does
 
@@ -32,7 +32,8 @@ pseudonymized dataset for research.
 
 Most choices protect against one mistake, acting on the wrong person:
 
-- A "wristband" with name, birth date, ID and allergies stays on top of the patient.
+- A card with name, birth date, ID and allergies stays on top of the patient.
+- Patients with similar names, also ones that only sound alike, get a warning.
 - Allergies have three states. "Not recorded" never looks like "no allergies".
 - Every slice of a scan is compared with the open patient.
 - An ID from another hospital counts only together with that hospital's name.
@@ -73,7 +74,7 @@ python -m meddesk.fhir_export    # write FHIR files to data/fhir/
 python -m meddesk.reuse_export   # write the pseudonymized dataset to data/reuse/
 ```
 
-To try HL7: log in as `reception`, open **HL7 messages**, press **Start receiver**, and
+To try HL7: log in as `reception`, open **HL7**, press **Start receiver**, and
 run `demo_hl7` in a second terminal. Two messages are wrong on purpose, to show the
 replies AE and AR.
 

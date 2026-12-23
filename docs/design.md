@@ -39,6 +39,11 @@ flowchart TD
   never looks like "no allergies", on screen or in FHIR.
 - **The right patient.** Patient numbers are neutral counters. Sending and
   importing ask for confirmation by name. Only a highlighted row can be imported.
+- **Similar names.** Two patients get "Similar name, check ID" when both their names match,
+  nearly match, or sound alike (Soundex). The same warning appears while registering. The
+  idea comes from the [SAFER guide on patient
+  identification](https://healthit.gov/wp-content/uploads/2025/01/Safer-Guide-6.-Patient-Identification-Final.pdf),
+  the limits of the rule are my choice.
 - **Permissions in the logic.** Every function checks the role before it reads or
   changes anything. Hidden buttons are only a help. The tests call each function as
   each role and check what is refused.
@@ -81,6 +86,8 @@ flowchart TD
   UTF-8. An SIU message does not book by itself. MLLP has no encryption and no login, so
   the receiver accepts messages from this computer only. Not tested with a real
   hospital system.
+- Similar names: Soundex was made for English names. It does not compare names in
+  other alphabets by sound.
 - The schema check covers structure and codes, not every FHIR rule.
 - The privacy risk check looks at two columns only.
 - Used by hand on macOS only. The automatic tests also run on Linux. Not tested on
@@ -88,9 +95,13 @@ flowchart TD
 
 ## More screens
 
+![Login](images/login.png)
+
+![A patient's own page, in dark mode](images/dark-mode.png)
+
 ![A doctor's own patients, with clinical notes](images/doctor.png)
 
-![Booking window: the doctor is already busy at that time](images/booking.png)
+![Booking: times that are taken cannot be chosen](images/booking.png)
 
 ![Search on a public FHIR test server](images/fhir-search.png)
 
