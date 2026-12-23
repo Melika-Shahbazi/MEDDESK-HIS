@@ -1,7 +1,10 @@
 # MedDesk HIS
 
-A small hospital information system for the desktop, built to practice health
-data standards: FHIR R4, HL7 v2, DICOM, data reuse and safe patient identification.
+[![tests](https://github.com/Melika-Shahbazi/MEDDESK-HIS/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Melika-Shahbazi/MEDDESK-HIS/actions/workflows/tests.yml)
+
+A small hospital information system for the desktop. It connects one patient record to
+the main health data standards: **FHIR R4, HL7 v2 and DICOM**. It can also export a
+pseudonymized dataset for research.
 
 > **Not for clinical use.** This is a portfolio demo. Every patient, doctor and
 > clinic in it is invented.
@@ -10,46 +13,39 @@ data standards: FHIR R4, HL7 v2, DICOM, data reuse and safe patient identificati
 
 ## What it does
 
-- **Login by role.** Reception registers and books, a doctor sees their own
-  patients and writes notes, a patient sees only their own appointments, and an
-  admin manages accounts. The screen locks after 5 minutes without activity.
-- **Audit log** of who opened or changed which patient, and of refused attempts.
-- **Patient list** with search, details and appointments. A "wristband" at the
-  top always shows who is open: name, birth date, age, ID and allergies.
-- **Registration, editing and booking**, with each error next to its field. An edit
-  shows every change, before and after, and asks for confirmation. A doctor cannot
-  be booked twice at the same time. Cancelled appointments stay in the record.
-- **DICOM viewer** for the patient's own doctors: slices, brightness presets and what
-  the files say. If a scan carries another patient's ID, a warning comes first and
-  the images stay hidden until the doctor asks for them.
-- **PDF summary** with the patient and the allergies on every page.
-- **HL7 v2 messages** over MLLP. Reception sends the open patient as an ADT message,
-  and receives ADT and SIU messages in an inbox. An update shows the values before and
-  after. Nothing changes until a person accepts the message.
-- **FHIR R4 client**: search patients on a FHIR server, import one, or send an
-  invented one. Problems are explained in plain English.
-- **FHIR export** of patients, allergies and appointments, checked against the
-  official R4 schema before anything is written.
-- **Data reuse export**: a pseudonymized dataset with a data dictionary, a
-  privacy risk check and a metadata record.
+| Area | What you can do |
+|---|---|
+| **FHIR R4** | Search, import and send patients. Exports are checked against the official schema. |
+| **HL7 v2** | Send and receive patient messages. A person accepts each change. |
+| **DICOM** | CT viewer with brightness presets. Warns if a scan belongs to someone else. |
+| **Data reuse** | Pseudonymized dataset with a data dictionary, metadata and a privacy risk check. |
+| **Access** | Four roles, automatic lock, and an audit log that the application cannot change. |
+| **Daily work** | Registration, booking without double bookings, clinical notes, PDF summary. |
 
-![A doctor's own patients, with clinical notes](docs/images/doctor.png)
-
-![Inbox: an HL7 message with a new phone number, before and after](docs/images/hl7-inbox.png)
+| HL7 inbox: what would change | Scan of another patient: hidden, with a warning |
+|---|---|
+| ![HL7 message with a new phone number, before and after](docs/images/hl7-inbox.png) | ![Warning: the files say patient 1, but patient 2 is open](docs/images/scan-warning.png) |
 
 ![CT viewer with a calculated head phantom](docs/images/scan-viewer.png)
 
-![Warning: the scan belongs to another patient](docs/images/scan-warning.png)
+## The main idea: the right patient
 
-![Audit log, for the admin only](docs/images/audit-log.png)
+Most choices protect against one mistake, acting on the wrong person:
 
-![Booking window: the doctor is already busy at that time](docs/images/booking.png)
+- A "wristband" with name, birth date, ID and allergies stays on top of the patient.
+- Allergies have three states. "Not recorded" never looks like "no allergies".
+- Every slice of a scan is compared with the open patient.
+- An ID from another hospital counts only together with that hospital's name.
+- Each function checks the role of the user. Hidden buttons are only a help.
 
-![Search on a public FHIR test server](docs/images/fhir-search.png)
+More in [docs/design.md](docs/design.md) (diagram, choices, all limits) and
+[docs/database.md](docs/database.md) (tables).
+
+**Built with** Python, PySide6 (Qt), SQLite, pydicom, hl7apy and pytest.
 
 ## Try it
 
-You need Python 3.13. Tested on macOS.
+You need Python 3.13.
 
 ```bash
 git clone https://github.com/Melika-Shahbazi/MEDDESK-HIS.git
@@ -64,10 +60,11 @@ python -m meddesk.demo_scans  # create 3 invented CT scans
 python -m meddesk             # open the application
 ```
 
-The accounts are `reception`, `ada` (doctor), `alma` (patient) and `admin`. The
-passwords are random. Lost one? `python -m meddesk.demo_users --reset` makes new ones.
+Log in as `reception`, `ada` (doctor), `alma` (patient) or `admin`. Lost a password?
+`python -m meddesk.demo_users --reset` makes new ones.
 
-Other commands:
+<details>
+<summary>More commands and settings</summary>
 
 ```bash
 python -m pytest                 # run the tests (no internet needed)
@@ -76,6 +73,10 @@ python -m meddesk.fhir_export    # write FHIR files to data/fhir/
 python -m meddesk.reuse_export   # write the pseudonymized dataset to data/reuse/
 ```
 
+To try HL7: log in as `reception`, open **HL7 messages**, press **Start receiver**, and
+run `demo_hl7` in a second terminal. Two messages are wrong on purpose, to show the
+replies AE and AR.
+
 | Setting (environment variable) | Meaning | Default |
 |---|---|---|
 | `MEDDESK_DATA` | Folder for the database and exports | `data/` |
@@ -83,98 +84,19 @@ python -m meddesk.reuse_export   # write the pseudonymized dataset to data/reuse
 | `MEDDESK_HL7_PORT` | Port where HL7 messages arrive | `2575` |
 | `MEDDESK_HL7_SEND_TO` | Where HL7 messages are sent, as `host:port` | this application |
 
-To try HL7: log in as `reception`, open **HL7 messages**, press **Start receiver**, and run
-`python -m meddesk.demo_hl7` in a second terminal. Two of its messages are wrong on
-purpose, to show the replies AE and AR.
+</details>
 
-The default FHIR server is a public test server: everyone can read what is sent
-there, and its records come from strangers. Search only for invented names.
-
-## How it is built
-
-```mermaid
-flowchart TD
-    UI["Window (PySide6)<br>meddesk/ui"] --> P["Patients, appointments, notes<br>patients.py, appointments.py, notes.py"]
-    UI --> IMG["Scans<br>scans.py"]
-    IMG --> A
-    UI --> H["HL7 inbox and sending<br>hl7_inbox.py, hl7_messages.py"]
-    H --> P
-    H --> A
-    H <--> M["MLLP connection<br>hl7_network.py"]
-    M <--> O[("Other systems")]
-    IMG <--> D[("DICOM files<br>data/scans")]
-    UI --> U["Accounts and login<br>users.py"]
-    P --> A["Role check and audit log<br>access.py"]
-    U --> A
-    T --> A
-    A --> DB
-    UI --> T["Import and send rules<br>fhir_transfer.py"]
-    T --> P
-    T --> C["HTTP client<br>fhir_client.py"]
-    C <--> S[("FHIR R4 server")]
-    P --> DB[("SQLite database<br>schema.sql")]
-    P --> PDF["PDF summary<br>pdf_export.py"]
-    P --> F["FHIR export<br>fhir_export.py"]
-    F --> V["Official R4 schema check<br>fhir_validation.py"]
-    C --> V
-    DB --> R["Data reuse export<br>reuse_export.py"]
-```
-
-See [docs/database.md](docs/database.md) for the tables and the reasons behind them.
-
-## Design choices
-
-- **Three allergy states.** Not recorded, none known, or a list. An empty field
-  never looks like "no allergies", on screen or in FHIR.
-- **The right patient.** Patient numbers are neutral counters. Sending and
-  importing ask for confirmation by name. Only a highlighted row can be imported.
-- **Permissions in the logic.** Every function checks the role before it reads or
-  changes anything. Hidden buttons are only a help. The tests call each function as
-  each role and check what is refused.
-- **Passwords.** Only salted scrypt hashes are stored, with the minimum settings of
-  the OWASP cheat sheet. After 5 wrong passwords there is a 1 minute wait. The
-  answer never says whether a username exists.
-- **History stays.** The database refuses to change or delete an audit line or a
-  clinical note. A correction is a new note.
-- **Scans.** Stored numbers are converted to Hounsfield units before the brightness
-  is applied. Slices are sorted by their position in the body, not by file name. The
-  letters R and L come from the file. The patient ID is checked in every slice.
-- **HL7 replies.** A reply repeats the sender's control ID. AA means understood and
-  saved, AE means wrong content, AR means this kind of message is not accepted. The
-  reply is sent only after the message is in the database.
-- **HL7 identity.** A number counts only together with the system that gave it: number
-  77 of another clinic is another person. Allergies in a message are shown, not copied.
-- **Rules in the database.** Foreign keys and checks refuse wrong data, whichever
-  screen sends it. Appointment times include their UTC offset.
-- **Public server, invented data only.** The application sends only patients from
-  its own demo list, and marks them with the FHIR label for test data.
-- **Pseudonymized is not anonymous.** The reuse export has random keys, birth
-  year and appointment month only. It is still personal data under the GDPR, and
-  its report says how many patients are unique.
+The default FHIR server is public: everyone can read what is sent there. Search only
+for invented names.
 
 ## Limits
 
-- The login protects the application, not the file: the database is not encrypted.
-  Someone who can open the file, or run the commands, can read everything.
-- Users cannot choose their own password yet. The admin sees a new one once.
-- There is no emergency access for a doctor who is not the patient's own doctor.
-- Doctors cannot edit allergies. Only reception can.
-- The metadata record has all the mandatory fields of HealthDCAT-AP Release 9 (a
-  draft), checked with the official rules after correcting one broken rule in
-  them. I did not check that every code in it, such as the health category,
-  exists in the official EU lists. **Compliance is not claimed.**
-- The viewer shows gray CT series with one file per slice, and is not for diagnosis.
-  It cannot receive scans from a hospital archive (PACS) yet. The demo scans are
-  calculated from simple shapes, and were not checked with a DICOM validator.
-- HL7: only the events ADT A01, A04, A08, A28, A31 and SIU S12, versions 2.4 to 2.5.1,
-  UTF-8. An SIU message does not book by itself. MLLP has no encryption and no login, so
-  the receiver accepts messages from this computer only. Not tested with a real
-  hospital system.
-- The schema check covers structure and codes, not every FHIR rule.
-- The privacy risk check looks at two columns only.
-- Not tested with a screen reader, or on Windows and Linux.
+- The database and the HL7 connection are not encrypted.
+- Not tested with a real hospital system, or with a screen reader.
+- The metadata follows HealthDCAT-AP, a draft. **Compliance is not claimed.**
+- Pseudonymized data is still personal data under the GDPR.
 
-**Next:** sending and receiving scans (DICOM network), and automatic tests on GitHub.
+[All limits](docs/design.md#limits)
 
 ## Credits
 
