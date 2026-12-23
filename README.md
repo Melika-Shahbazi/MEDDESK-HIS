@@ -83,9 +83,9 @@ there, and its records come from strangers. Search only for invented names.
 ```mermaid
 flowchart TD
     UI["Window (PySide6)<br>meddesk/ui"] --> P["Patients, appointments, notes<br>patients.py, appointments.py, notes.py"]
-    UI --> S["Scans<br>scans.py"]
-    S --> A
-    S <--> D[("DICOM files<br>data/scans")]
+    UI --> IMG["Scans<br>scans.py"]
+    IMG --> A
+    IMG <--> D[("DICOM files<br>data/scans")]
     UI --> U["Accounts and login<br>users.py"]
     P --> A["Role check and audit log<br>access.py"]
     U --> A
