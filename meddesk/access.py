@@ -14,7 +14,8 @@ PERMISSIONS = {
     "reception": {"read patient", "register patient", "edit patient", "read appointments",
                   "book appointment", "cancel appointment", "save PDF", "use FHIR server",
                   "list doctors"},
-    "doctor": {"read patient", "read appointments", "read notes", "write note", "save PDF"},
+    "doctor": {"read patient", "read appointments", "read notes", "write note", "save PDF",
+               "read scans"},
     "patient": {"read patient", "read appointments"},
     "admin": {"manage users", "read audit log", "list doctors"},
 }

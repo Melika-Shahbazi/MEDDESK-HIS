@@ -19,6 +19,7 @@ from meddesk.patients import (add_patient, find_same_person, get_patient, link_f
                               update_patient)
 from meddesk.pdf_export import export_patient_pdf
 from meddesk.reuse_export import export_for_reuse
+from meddesk.scans import list_scans, load_scan
 
 # A doctor may not see this patient, and it is not the patient's own record.
 OTHER = 3
@@ -43,6 +44,8 @@ CALLS = {
     "list_doctors": list_doctors,
     "add_note": lambda: add_note(OTHER, "Text"),
     "list_notes": lambda: list_notes(OTHER),
+    "list_scans": lambda: list_scans(OTHER),
+    "load_scan": lambda: load_scan(1, {"patient_id": OTHER}),
     "export_patient_pdf": lambda: export_patient_pdf(OTHER),
     "search_server": lambda: search_server("demo"),
     "read_from_server": lambda: read_from_server("1"),

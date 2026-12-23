@@ -168,3 +168,16 @@ BEGIN SELECT RAISE(ABORT, 'a clinical note cannot be changed'); END;
 
 CREATE INDEX IF NOT EXISTS audit_log_by_patient ON audit_log (patient_id);
 CREATE INDEX IF NOT EXISTS clinical_note_by_patient ON clinical_note (patient_id);
+
+-- Which scan was filed under which patient. The images stay in DICOM files, in
+-- the folder scans/ of the data folder. The patient ID inside those files can
+-- differ from patient_id here: the viewer compares them and warns.
+CREATE TABLE IF NOT EXISTS scan (
+    scan_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    patient_id  INTEGER NOT NULL REFERENCES patient (patient_id),
+    folder      TEXT NOT NULL UNIQUE,  -- name of a folder in scans/
+    description TEXT NOT NULL,
+    modality    TEXT NOT NULL,         -- DICOM code, such as CT
+    taken_on    TEXT NOT NULL CHECK (taken_on IS date(taken_on))
+);
+CREATE INDEX IF NOT EXISTS scan_by_patient ON scan (patient_id);

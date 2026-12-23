@@ -2,6 +2,8 @@
 PySide6==6.12.1          # desktop interface (Qt)
 reportlab==5.2.0         # PDF export
 requests==2.34.2         # calls to the FHIR server
+pydicom==3.0.2           # read and write DICOM files
+numpy==2.5.5             # image calculations
 jsonschema==4.26.0       # FHIR validation with the official R4 schema
 fhir.resources==8.4.0    # second FHIR check in the tests (R4B)
 rdflib==7.6.0            # metadata record (RDF)

@@ -207,6 +207,7 @@ def main() -> None:
         print(f"{len(DOCTORS)} doctors, {len(PATIENTS)} patients, "
               f"{2 * APPOINTMENTS_PER_PERIOD} appointments. All invented.")
         print("Next, create the demo accounts: python -m meddesk.demo_users")
+        print("And the invented scans: python -m meddesk.demo_scans")
     else:
         print("The database already holds data, so nothing was changed.")
         print("To delete it and start again, add --reset.")

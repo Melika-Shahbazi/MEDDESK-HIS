@@ -3,7 +3,7 @@ from contextlib import closing
 
 import pytest
 
-from meddesk import users
+from meddesk import demo_scans, users
 from meddesk.access import COMMAND_LINE, end_session, start_session
 from meddesk.database import connect, create_tables
 from meddesk.demo_data import load_demo_data
@@ -35,6 +35,24 @@ def people():
     """Demo data with one account per role. Returns {username: password}."""
     load_demo_data()
     return create_demo_users()
+
+
+CALCULATED = {}  # the phantom slices, calculated once for all tests
+
+
+@pytest.fixture
+def scans(people, monkeypatch):
+    """The demo accounts and the three demo scans. Returns {username: password}."""
+    calculate = demo_scans.slice_file
+
+    def slice_file(patient, name, body_part, taken_on, number, noise):
+        if (name, number) not in CALCULATED:
+            CALCULATED[name, number] = calculate(patient, name, body_part, taken_on, number, noise)
+        return CALCULATED[name, number]
+
+    monkeypatch.setattr(demo_scans, "slice_file", slice_file)
+    assert demo_scans.create_demo_scans() == 3
+    return people
 
 
 @pytest.fixture
