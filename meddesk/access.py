@@ -124,8 +124,12 @@ def record_opened(connection, patient_id: int) -> None:
         _open_patient = patient_id
 
 
+# Actions in the log that MedDesk did not allow
+REFUSED = ("Access refused", "Login refused", "Refused HL7 message")
+
+
 def audit_entries(patient_id: int | None = None, user_id: int | None = None,
-                  limit: int = 500) -> list[dict]:
+                  limit: int = 500, refused_only: bool = False) -> list[dict]:
     """Return the newest lines of the audit log. Only an admin may read it."""
     require("read audit log")
     query = """
@@ -133,8 +137,11 @@ def audit_entries(patient_id: int | None = None, user_id: int | None = None,
         FROM audit_log LEFT JOIN user USING (user_id)
         WHERE (:patient IS NULL OR audit_log.patient_id = :patient)
           AND (:user IS NULL OR audit_log.user_id = :user)
+          AND (NOT :refused OR audit_log.action IN (:refused_1, :refused_2, :refused_3))
         ORDER BY entry_id DESC LIMIT :limit
     """
     with closing(connect()) as connection:
         return [dict(row) for row in connection.execute(
-            query, {"patient": patient_id, "user": user_id, "limit": limit})]
+            query, {"patient": patient_id, "user": user_id, "limit": limit,
+                    "refused": refused_only, "refused_1": REFUSED[0],
+                    "refused_2": REFUSED[1], "refused_3": REFUSED[2]})]

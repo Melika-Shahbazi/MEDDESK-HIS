@@ -1,76 +1,75 @@
 """The two screens that ask for a password: log in, and unlock."""
-from PySide6.QtCore import QPointF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from meddesk.ui.form import Field
-from meddesk.ui.theme import DARK_TEXT
-from meddesk.ui.widgets import Message, button, text_label
+from meddesk.ui.glass import WristbandPicture, paint_background
+from meddesk.ui.theme import switch_mode
+from meddesk.ui.widgets import Message, button, logo, round_button, text_label
 from meddesk.users import log_in, users_exist
 
 
-class Slogan(QWidget):
-    """An empty wristband, as the sign of MedDesk."""
-
-    def __init__(self):
-        super().__init__()
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(26, 18, 96, 18)
-        layout.setSpacing(2)
-        heading, text = text_label("Check the wristband"), text_label(
-            "Name, birth date, ID and allergies stay in view.")
-        heading.setStyleSheet(f"color: {DARK_TEXT}; font-size: 24px; font-weight: 700;")
-        text.setStyleSheet(f"color: {DARK_TEXT};")
-        layout.addWidget(heading)
-        layout.addWidget(text)
-
-    def paintEvent(self, _event) -> None:
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor("white"))
-        painter.drawRoundedRect(self.rect(), 26, 26)
-        painter.setBrush(QColor(DARK_TEXT))
-        for distance in (28, 52, 76):
-            painter.drawEllipse(QPointF(self.width() - distance, self.height() / 2), 6, 6)
-        painter.end()
-
-
 class PasswordPage(QWidget):
-    """What both screens share: the green side, a form, and one message."""
+    """What both screens share: the wristband, a form, and one message."""
     accepted = Signal()
 
-    def __init__(self, action: str):
+    def __init__(self, first: str, second: str, action: str):
+        """first and second are the two lines of the heading."""
         super().__init__()
-        side = QWidget(objectName="side")
-        side_layout = QVBoxLayout(side)
-        side_layout.setContentsMargins(56, 40, 56, 40)
-        side_layout.setSpacing(24)
-        name = text_label("MedDesk")
-        name.setStyleSheet("font-size: 44px; font-weight: bold;")
-        side_layout.addStretch()
-        side_layout.addWidget(name)
-        side_layout.addWidget(Slogan())
-        side_layout.addWidget(text_label("Demo with invented patients. Not for clinical use."))
-        side_layout.addStretch()
+        self.setObjectName("glass")
+        top = QHBoxLayout()
+        top.addLayout(logo())
+        top.addStretch()
+        top.addWidget(round_button("Switch between light and dark", "theme", switch_mode))
+        slogan = text_label("Check the wristband")
+        slogan.setStyleSheet("font-size: 32px; font-weight: 700;")
+        promise = text_label("Name, birth date, ID and allergies stay in view.")
+        promise.setStyleSheet("font-size: 19px;")
+        side = QVBoxLayout()
+        side.setContentsMargins(28, 20, 28, 24)
+        side.setSpacing(4)
+        side.addLayout(top)
+        side.addWidget(WristbandPicture(), 1)
+        side.addWidget(slogan)
+        side.addWidget(promise)
 
-        self.title = text_label(action, "title")
         self.password = Field("Password", QLineEdit(), required=True)
         self.password.control.setEchoMode(QLineEdit.EchoMode.Password)
         self.password.control.returnPressed.connect(self.submit)
         self.message = Message()
         self.submit_button = button(action, self.submit, primary=True)
-        form = QWidget()
-        form.setFixedWidth(400)
-        self.form = QVBoxLayout(form)
-        self.form.setSpacing(16)
-        for widget in (self.title, self.password, self.message, self.submit_button):
+        self.submit_button.setProperty("large", True)
+        heading = QVBoxLayout()
+        heading.setSpacing(0)
+        for text, weight in ((first, 300), (second, 700)):
+            label = text_label(text)
+            label.setStyleSheet(f"font-size: 50px; font-weight: {weight};")
+            heading.addWidget(label)
+        inputs = QWidget()
+        inputs.setFixedWidth(420)
+        self.form = QVBoxLayout(inputs)
+        self.form.setContentsMargins(0, 0, 0, 0)
+        self.form.setSpacing(20)
+        self.form.addLayout(heading)
+        for widget in (self.password, self.message, self.submit_button):
             self.form.addWidget(widget)
+        panel = QFrame(objectName="form")
+        panel_layout = QVBoxLayout(panel)
+        panel_layout.setContentsMargins(40, 28, 40, 20)
+        panel_layout.addStretch()
+        panel_layout.addWidget(inputs, 0, Qt.AlignmentFlag.AlignHCenter)
+        panel_layout.addStretch()
+        panel_layout.addWidget(text_label(
+            "Demo with invented patients. Not for clinical use.", "muted"))
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(side, 1)
-        layout.addWidget(form, 1, Qt.AlignmentFlag.AlignCenter)
+        layout.setContentsMargins(40, 40, 40, 40)
+        layout.setSpacing(20)
+        layout.addLayout(side, 115)
+        layout.addWidget(panel, 100)
+
+    def paintEvent(self, _event) -> None:
+        paint_background(self)
 
     def username(self) -> str:
         raise NotImplementedError  # each screen below has its own
@@ -91,7 +90,7 @@ class PasswordPage(QWidget):
 
 class LoginPage(PasswordPage):
     def __init__(self):
-        super().__init__("Log in")
+        super().__init__("Welcome to", "MedDesk", "Log in")
         self.name = Field("Username", QLineEdit(), required=True)
         self.name.control.returnPressed.connect(self.password.control.setFocus)
         self.form.insertWidget(1, self.name)
@@ -116,9 +115,8 @@ class LockPage(PasswordPage):
     log_out = Signal()
 
     def __init__(self):
-        super().__init__("Unlock")
+        super().__init__("Screen", "locked", "Unlock")
         self.user = None
-        self.title.setText("Screen locked")
         self.who = text_label()
         self.form.insertWidget(1, self.who)
         self.form.addWidget(button("Log out", self.log_out.emit, picture="log_out"))

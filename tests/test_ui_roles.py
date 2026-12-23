@@ -1,4 +1,5 @@
 """Login, automatic lock, and what each role sees in the window."""
+from contextlib import closing
 from datetime import date
 
 import pytest
@@ -7,11 +8,14 @@ from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from meddesk.access import COMMAND_LINE, audit_entries, current_user, start_session
+from meddesk.database import connect
 from meddesk.notes import list_notes
 from meddesk.patients import get_patient, search_patients
 from meddesk.ui import main_window, patients_page, theme, users_page
+from meddesk.ui.cards import DepartmentPicture
 from meddesk.ui.edit_dialog import EditDialog
 from meddesk.ui.main_window import MainWindow
+from meddesk.ui.widgets import AllergyBanner, Question
 from tests.test_ui import answers, application, fill, window  # noqa: F401  (fixtures)
 
 
@@ -162,7 +166,7 @@ def test_patient_page_shows_no_other_person_and_no_buttons(app, people):
     workspace = log_in_as(app, people, "alma")
     page = workspace.pages.currentWidget()
     text = shown_text(page)
-    assert "Alma Demobirch" in text and "Coming up" in text
+    assert "Alma Demobirch" in text and "Your next appointment" in text
     assert "Demobirk" not in text
     assert [b for b in page.findChildren(QPushButton) if b.isVisible()] == []
 
@@ -183,10 +187,13 @@ def test_admin_adds_disables_and_resets(app, people, answers, monkeypatch):
 
     page.refresh()
     assert page.table.rowCount() == 5
+    page.role.buttons["patient"].click()
+    assert [page.table.item(row, 1).text() for row in range(2)] == ["alma", "basil"]
+    page.role.buttons[None].click()
     button = next(b for b in page.findChildren(QPushButton)
                   if b.accessibleName() == "Disable Rita Demodesk")
     button.click()
-    assert "Disable the account of Rita Demodesk (reception)?" in answers[0]
+    assert "Disable the account of Rita Demodesk (reception)?" in answers[0][-1]
     assert "disabled" in page.message.text()
     page.reset({"user_id": 1, "full_name": "Rita Demodesk", "username": "reception"})
     assert passwords[0][0] == "reception" and passwords[0][1] != people["reception"]
@@ -202,6 +209,16 @@ def test_audit_page_filters(app, people):
     rows = [[page.table.item(row, column).text() for column in range(1, 4)]
             for row in range(page.table.rowCount())]
     assert rows == [["Rita Demodesk", "Opened patient", "3"]]
+    page.patient.control.setText("")
+    page.show_only.buttons[True].click()
+    assert page.table.rowCount() == 0
+    with pytest.raises(ValueError):
+        get_patient(1)  # an admin may not read patients: this is written down
+    page.refresh()
+    assert [page.table.item(0, column).text() for column in range(1, 4)] == [
+        "Max Demoadmin", "Access refused", "1"]
+    page.show_only.buttons[False].click()
+    assert page.table.rowCount() > 1
     page.patient.control.setText("x")
     assert "whole number" in page.count.text()
 
@@ -289,3 +306,67 @@ def test_no_part_of_a_page_opens_as_its_own_window(application, people):
     application.removeEventFilter(watch)
     app.close()
     assert opened == ["MainWindow"]
+
+
+LONG_NAME = "Demo-" * 8 + "Birch"
+
+
+@pytest.fixture
+def long_record(people):
+    """Patient 1 with a very long name and fourteen allergies."""
+    with closing(connect()) as connection, connection:
+        connection.execute(
+            "UPDATE patient SET last_name = ?, allergy_status = 'recorded', allergies = ?"
+            " WHERE patient_id = 1",
+            (LONG_NAME, "\n".join(f"Invented allergy {n}" for n in range(14))))
+
+
+@pytest.mark.parametrize("username", ["reception", "alma"])
+def test_long_record_is_complete_in_the_smallest_window(app, people, long_record, username):
+    """While booking, and on the patient's own page."""
+    workspace = log_in_as(app, people, username)
+    if username == "reception":
+        workspace.open_booking(get_patient(1))
+    app.resize(app.minimumSize())
+    for _ in range(5):
+        QApplication.processEvents()
+    assert app.height() == app.minimumHeight()
+    banner = next(b for b in app.workspace.pages.currentWidget().findChildren(AllergyBanner))
+    label = banner.label
+    assert label.height() >= label.heightForWidth(label.width())
+    assert "allergy 13" in label.text()
+    bottom = banner.mapTo(app, banner.rect().bottomLeft()).y()
+    assert bottom < app.height()
+    if username == "reception":
+        button = workspace.booking_page.book_button
+        assert button.mapTo(app, button.rect().bottomLeft()).y() < app.height()
+
+
+@pytest.mark.parametrize("department", ["Cardiology", "Orthopedics", "General Practice",
+                                        "Neurology"])
+def test_every_department_has_a_picture_or_an_icon(application, department):
+    picture = DepartmentPicture(department)
+    picture.resize(364, 450)
+    image = picture.grab().toImage()
+    seen = {image.pixelColor(x, 225).name() for x in range(364)}
+    assert len(seen) > 5  # more than the two circles
+    assert (picture.image is None) == (department == "Neurology")
+
+
+def test_question_does_nothing_by_accident(app, people):
+    page = log_in_as(app, people, "reception").patients_page
+    question = Question(page, "Send", "Send Alma?\n\nEveryone can read it.", "Send Alma",
+                        "Cancel", False)
+    question.show()
+    QApplication.processEvents()
+    assert question.keep.hasFocus() and question.keep.isDefault()
+    assert [label.text() for label in question.labels] == ["Send Alma?", "Everyone can read it."]
+    app.lock()  # the same as Cancel
+    assert not question.isVisible() and question.result() == question.DialogCode.Rejected
+
+
+def test_patient_without_appointments(app, people):
+    with closing(connect()) as connection, connection:
+        connection.execute("DELETE FROM appointment WHERE patient_id = 1")
+    text = shown_text(log_in_as(app, people, "alma").pages.currentWidget())
+    assert "You have no appointments coming up." in text and "Nothing yet." in text

@@ -9,13 +9,14 @@ from meddesk.ui.audit_page import AuditPage
 from meddesk.ui.booking_page import BookingPage
 from meddesk.ui.fhir_page import FhirPage
 from meddesk.ui.hl7_page import Hl7Page
-from meddesk.ui.icons import circle, pixmap
+from meddesk.ui.glass import paint_background
+from meddesk.ui.icons import circle
 from meddesk.ui.my_appointments_page import MyAppointmentsPage
 from meddesk.ui.patients_page import PatientsPage
 from meddesk.ui.register_page import RegisterPage
 from meddesk.ui.theme import colors, switch_mode
 from meddesk.ui.users_page import UsersPage
-from meddesk.ui.widgets import TwoWeights, button, confirm, round_button, text_label
+from meddesk.ui.widgets import button, confirm, logo, round_button, text_label
 from meddesk.users import ROLES
 
 
@@ -42,11 +43,6 @@ class Workspace(QWidget):
         self.menu_buttons = []
         self.group = QButtonGroup(self)  # only one can be checked at a time
 
-        logo = QLabel()
-        logo.setPixmap(pixmap("logo", "", 44))
-        name = TwoWeights(23, 700, 400)
-        name.setWordWrap(False)
-        name.show_parts("Med", "Desk", space="")
         menu = QFrame(objectName="menu")
         items = QHBoxLayout(menu)
         items.setContentsMargins(4, 4, 4, 4)
@@ -70,9 +66,7 @@ class Workspace(QWidget):
         person.addStretch()
         top = QHBoxLayout()
         top.setSpacing(8)
-        top.addWidget(logo)
-        top.addSpacing(4)
-        top.addWidget(name)
+        top.addLayout(logo())
         top.addStretch()
         top.addWidget(menu)
         top.addStretch()
@@ -85,12 +79,21 @@ class Workspace(QWidget):
         top.addLayout(person)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(36, 18, 36, 14)
+        self.is_glass = user["role"] == "patient"  # their page looks like the login
+        if self.is_glass:
+            self.setObjectName("glass")
+        layout.setContentsMargins(*((46, 38, 46, 34) if self.is_glass else (36, 18, 36, 14)))
         layout.setSpacing(12)
         layout.addLayout(top)
         layout.addWidget(self.pages, 1)
         layout.addWidget(text_label("Demo with invented patients. Not for clinical use.", "muted"))
         self.open_page(self.pages.widget(0))
+
+    def paintEvent(self, event) -> None:
+        if self.is_glass:
+            paint_background(self)
+        else:
+            super().paintEvent(event)
 
     def build_pages(self, role: str) -> list[tuple[str, str, QWidget]]:
         """Return (title, icon, page) for what this role can do."""

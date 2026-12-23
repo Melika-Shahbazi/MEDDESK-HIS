@@ -71,6 +71,20 @@ class TwoWeights(FittedLabel):
         self.fit()
 
 
+def logo() -> QHBoxLayout:
+    """Create the sign of MedDesk with its name."""
+    sign = QLabel()
+    sign.setPixmap(pixmap("logo", "", 44))
+    name = TwoWeights(23, 700, 400)
+    name.setWordWrap(False)
+    name.show_parts("Med", "Desk", space="")
+    layout = QHBoxLayout()
+    layout.setSpacing(12)
+    layout.addWidget(sign)
+    layout.addWidget(name)
+    return layout
+
+
 class Button(QPushButton):
     """A button that can have an icon in the colors of the current mode."""
 

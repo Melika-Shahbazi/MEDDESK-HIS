@@ -101,7 +101,8 @@ class CutCard(QWidget):
         path.closeSubpath()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.fillPath(path, QColor(self.color))
+        # The color is a name in theme.colors, or a fixed one of a department.
+        painter.fillPath(path, QColor(colors.get(self.color, self.color)))
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QColor(colors["card"]))
         painter.drawEllipse(QRectF(w - 66, h - 66, 66, 66))

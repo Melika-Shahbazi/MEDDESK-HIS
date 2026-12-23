@@ -22,6 +22,19 @@ DARK = {
 }
 colors = dict(LIGHT)  # the colors in use now
 
+# The login and the patient's page have a gradient with see-through panels.
+# A panel color is (red, green, blue, opacity), each from 0 to 255.
+GLASS_LIGHT = {
+    "gradient": ((0, "#728156"), (0.34, "#98A77C"), (0.70, "#CFE1B9"), (1, "#E7F5DC")),
+    "panel": (236, 248, 226, 194), "rim": (255, 255, 255, 217), "pale": (255, 255, 255, 158),
+    "field": (255, 255, 255, 255), "hover": (255, 255, 255, 255), "muted": (59, 70, 48, 255),
+}
+GLASS_DARK = {
+    "gradient": ((0, "#4A563A"), (0.45, "#2B3420"), (1, "#12160D")),
+    "panel": (11, 14, 7, 133), "rim": (231, 245, 220, 46), "pale": (231, 245, 220, 26),
+    "field": (11, 14, 7, 153), "hover": (231, 245, 220, 51), "muted": (207, 225, 185, 255),
+}
+
 # Departments keep their color in both modes, always with DARK_TEXT on it.
 DARK_TEXT = "#1F2617"
 DEPARTMENTS = {  # name -> (color, icon)
@@ -57,7 +70,8 @@ TAGS = {  # small statuses, such as "Active"
 
 FONT_FOLDER = Path(__file__).with_name("fonts")
 ICON_FOLDER = Path(__file__).with_name("icons")
-ARROW = Path(__file__).with_name("arrow-down.svg").as_posix()
+ARROWS = {name: Path(__file__).with_name(f"arrow-down-{name}.svg").as_posix()
+          for name in ("light", "dark")}
 
 
 def style_sheet(c: dict[str, str]) -> str:
@@ -98,7 +112,7 @@ QComboBox QAbstractItemView {{
     selection-color: {c['ink']};
 }}
 QComboBox::drop-down {{ border: none; width: 44px; }}
-QComboBox::down-arrow {{ image: url("{ARROW}"); width: 14px; height: 14px; }}
+QComboBox::down-arrow {{ image: url("{ARROWS['dark' if c is colors and is_dark() else 'light']}"); width: 14px; height: 14px; }}
 
 QListWidget {{ background: transparent; border: none; outline: 0; }}
 QTableWidget {{
@@ -211,8 +225,7 @@ QToolButton[role="action"]:disabled {{ color: {c['muted']}; }}
 #menu QPushButton:checked {{ background: {c['field']}; font-weight: 600; }}
 #menu QPushButton:focus {{ padding: 0 19px; }}
 
-#side {{ background: {c['button']}; }}
-#side QLabel {{ color: white; }}
+QLabel[role="rule"] {{ color: {c['bg']}; font-size: 22px; font-weight: 500; }}
 
 QFrame[role="pills"] {{ background: {c['card']}; border-radius: 28px; }}
 QFrame[role="card"] QFrame[role="pills"] {{ background: {c['hover']}; }}
@@ -259,6 +272,29 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 """
 
 
+def glass_style(glass: dict) -> str:
+    """Return the extra rules for the pages with the gradient."""
+    pale, field, hover, muted = (f"rgba{glass[name]}" for name in
+                                 ("pale", "field", "hover", "muted"))
+    return f"""
+#glass QLabel[role="muted"] {{ color: {muted}; }}
+#glass QPushButton[role="round"], #glass #menu, #glass QFrame[role="card"] {{
+    background: {pale};
+}}
+#glass QPushButton[role="round"]:hover {{ background: {hover}; }}
+#glass #menu QPushButton {{ background: transparent; }}
+#glass #menu QPushButton:checked {{ background: {field}; }}
+#glass #form {{ background: {field}; border-radius: 26px; }}
+#large QLabel {{ font-size: 18px; }}
+#large QLabel[role="muted"] {{ font-size: 17px; }}
+#large #message QLabel {{ font-size: 15px; }}
+#next {{ background: {field}; border-radius: 32px; }}
+#help {{ background: {field}; border-radius: 26px; }}
+#bar {{ background: #3E4A2D; border-radius: 28px; min-height: 56px; }}
+#bar QLabel {{ color: white; font-weight: 600; }}
+"""
+
+
 def load_fonts() -> None:
     for file in sorted(FONT_FOLDER.glob("*.ttf")):
         if QFontDatabase.addApplicationFont(str(file)) == -1:  # -1 means failure
@@ -278,7 +314,8 @@ def apply_theme(application: QApplication) -> None:
                        (QPalette.ColorRole.PlaceholderText, "muted")]:
         palette.setColor(role, QColor(colors[name]))
     application.setPalette(palette)
-    application.setStyleSheet(style_sheet(colors))
+    application.setStyleSheet(
+        style_sheet(colors) + glass_style(GLASS_DARK if is_dark() else GLASS_LIGHT))
 
 
 def is_dark() -> bool:

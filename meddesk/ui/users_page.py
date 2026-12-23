@@ -1,34 +1,14 @@
 """Admin: the accounts. An admin cannot open patient records."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractItemView, QDialog, QHBoxLayout, QHeaderView, QLineEdit,
-                               QMessageBox, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QHeaderView, QLineEdit, QMessageBox,
+                               QSizePolicy, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from meddesk.access import current_user
 from meddesk.doctors import list_doctors
 from meddesk.ui.form import Choice, DateField, Field, show_errors
-from meddesk.ui.widgets import Message, button, confirm, status, text_label
+from meddesk.ui.tables import admin_page, data_table, strong_item
+from meddesk.ui.widgets import Message, PillChoice, button, confirm, status, text_label
 from meddesk.users import ROLES, add_user, list_users, reset_password, set_active, user_errors
-
-
-def data_table(name: str, headings: list[str], stretch: list[int]) -> QTableWidget:
-    """Create a read-only table. The columns in stretch share the free width."""
-    table = QTableWidget(0, len(headings))
-    table.setAccessibleName(name)
-    table.setHorizontalHeaderLabels(headings)
-    table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-    table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-    table.setTabKeyNavigation(False)  # Tab leaves the table, arrows move inside
-    table.setShowGrid(False)
-    table.verticalHeader().hide()
-    table.verticalHeader().setDefaultSectionSize(76)
-    header = table.horizontalHeader()
-    header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
-    header.setHighlightSections(False)
-    header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-    for column in stretch:
-        header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
-    return table
 
 
 def show_password(parent, username: str, password: str) -> None:
@@ -68,7 +48,7 @@ class AddUserDialog(QDialog):
         buttons.addWidget(button("Cancel", self.reject))
         buttons.addStretch()
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setContentsMargins(28, 24, 28, 24)
         layout.setSpacing(14)
         layout.addWidget(text_label("Add a user", "title"))
         layout.addWidget(self.message)
@@ -112,38 +92,36 @@ class UsersPage(QWidget):
     def __init__(self):
         super().__init__()
         self.message = Message()
-        self.table = data_table("Users", ["Name", "Username", "Role", "Status", "Access", "Password"],
-                                stretch=[0, 1, 2])
-        # Qt does not measure the buttons inside cells, so these widths are fixed.
-        for column, width in ((3, 150), (4, 140), (5, 200)):
+        self.role = PillChoice({None: "All", "reception": "Reception", "doctor": "Doctors",
+                                "patient": "Patients", "admin": "Admins"}, None, "Show role")
+        self.role.changed.connect(self.refresh)
+        self.table = data_table("Users", ["Name", "Username", "Role", "Status", "Access",
+                                          "Password"], stretch=[0, 1, 2])
+        for column in (3, 4, 5):  # refresh() measures the widgets in these
             self.table.horizontalHeader().setSectionResizeMode(
                 column, QHeaderView.ResizeMode.Fixed)
-            self.table.setColumnWidth(column, width)
-        top = QHBoxLayout()
-        top.addWidget(text_label("Users", "title"), 1)
-        top.addWidget(button("Add user", self.add, primary=True, picture="add_person"))
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(12)
-        layout.addLayout(top)
-        layout.addWidget(text_label("Admins manage accounts. They cannot open patient records.",
-                                    "muted"))
-        layout.addWidget(self.message)
-        layout.addWidget(self.table, 1)
-        for column in (3, 4, 5):
-            self.table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
+        right = QVBoxLayout()
+        right.setSpacing(16)
+        right.addWidget(self.role)
+        right.addWidget(self.message)
+        right.addWidget(self.table, 1)
+        add = button("Add user", self.add, primary=True, picture="add_person")
+        add.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        admin_page(self, "Manage", "Users", [add],
+                   "Admins manage accounts. They cannot open patient records.", right)
         self.refresh()
 
     def refresh(self) -> None:
-        users = list_users()
+        users = [user for user in list_users() if self.role.value() in (None, user["role"])]
         self.table.setRowCount(0)  # also removes the old buttons
         self.table.setRowCount(len(users))
         for row, user in enumerate(users):
             role = ROLES[user["role"]]
             if user["patient_id"] is not None:
                 role += f", ID {user['patient_id']}"
-            for column, text in enumerate((user["full_name"], user["username"], role)):
-                self.table.setItem(row, column, QTableWidgetItem(text))
+            self.table.setItem(row, 0, strong_item(user["full_name"], 19))
+            self.table.setItem(row, 1, QTableWidgetItem(user["username"]))
+            self.table.setItem(row, 2, QTableWidgetItem(role))
             self.set_cell(row, 3, status("ok", "Active") if user["active"]
                           else status("off", "Disabled"))
             if user["user_id"] == current_user()["user_id"]:
@@ -153,13 +131,13 @@ class UsersPage(QWidget):
                 switch = button(word, lambda u=user: self.switch(u), danger=bool(user["active"]))
                 switch.setAccessibleName(f"{word} {user['full_name']}")
                 self.set_cell(row, 4, switch)
-            reset = button("New password", lambda u=user: self.reset(u), picture="users_key")
+            reset = button("Reset", lambda u=user: self.reset(u), picture="users_key")
             reset.setAccessibleName(f"New password for {user['full_name']}")
             self.set_cell(row, 5, reset)
         for column in (3, 4, 5):  # Qt does not look at widgets when it sizes a column
-            self.table.setColumnWidth(column, max(
-                self.table.cellWidget(row, column).sizeHint().width()
-                for row in range(len(users))))
+            widths = [self.table.cellWidget(row, column).sizeHint().width()
+                      for row in range(len(users))]
+            self.table.setColumnWidth(column, max(widths, default=130))
 
     def set_cell(self, row: int, column: int, widget: QWidget) -> None:
         """Put a widget in a cell. The style sheet adds the space beside it."""
@@ -184,8 +162,10 @@ class UsersPage(QWidget):
         """Disable or enable an account, after a confirmation."""
         word = "Disable" if user["active"] else "Enable"
         if not confirm(self, f"{word} account",
-                       f"{word} the account of {user['full_name']} ({user['username']})?",
-                       f"{word} {user['full_name']}"):
+                       f"{word} the account of {user['full_name']} ({user['username']})?\n\n"
+                       + ("They cannot log in until you enable it again." if user["active"]
+                          else "They can log in again with their password."),
+                       f"{word} {user['full_name']}", danger=bool(user["active"])):
             return
         try:
             set_active(user["user_id"], not user["active"])

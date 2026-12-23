@@ -32,10 +32,6 @@ from meddesk.ui.scan_dialog import ScanDialog
 from meddesk.ui.widgets import (Message, PersonList, PillTabs, TwoWeights, Wristband, button, card,
                                 confirm, text_label)
 
-# How each appointment status looks
-STATUS_KINDS = {"pending": "warning", "booked": "info", "fulfilled": "ok",
-                "cancelled": "off", "noshow": "alert"}
-
 
 def patient_name(patient: dict) -> str:
     return f"{patient['first_name']} {patient['last_name']}"
