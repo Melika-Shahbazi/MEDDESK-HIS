@@ -71,6 +71,34 @@ CREATE TABLE IF NOT EXISTS appointment (
     CHECK (datetime(end_at) > datetime(start_at))
 );
 
+-- A doctor cannot have two appointments at the same time. Two periods overlap
+-- when each one starts before the other ends. Cancelled and missed appointments
+-- do not count. A trigger is needed because CHECK sees only one row.
+CREATE TRIGGER IF NOT EXISTS no_double_booking_on_insert
+BEFORE INSERT ON appointment
+WHEN NEW.status NOT IN ('cancelled', 'noshow') AND EXISTS (
+    SELECT 1 FROM appointment AS other
+    WHERE other.doctor_id = NEW.doctor_id
+      AND other.status NOT IN ('cancelled', 'noshow')
+      AND datetime(other.start_at) < datetime(NEW.end_at)
+      AND datetime(other.end_at) > datetime(NEW.start_at))
+BEGIN
+    SELECT RAISE(ABORT, 'double booking');
+END;
+
+CREATE TRIGGER IF NOT EXISTS no_double_booking_on_update
+BEFORE UPDATE ON appointment
+WHEN NEW.status NOT IN ('cancelled', 'noshow') AND EXISTS (
+    SELECT 1 FROM appointment AS other
+    WHERE other.doctor_id = NEW.doctor_id
+      AND other.appointment_id <> NEW.appointment_id
+      AND other.status NOT IN ('cancelled', 'noshow')
+      AND datetime(other.start_at) < datetime(NEW.end_at)
+      AND datetime(other.end_at) > datetime(NEW.start_at))
+BEGIN
+    SELECT RAISE(ABORT, 'double booking');
+END;
+
 -- Which patient is which record on a FHIR server. The primary key stops the
 -- same record from being imported twice.
 CREATE TABLE IF NOT EXISTS fhir_link (

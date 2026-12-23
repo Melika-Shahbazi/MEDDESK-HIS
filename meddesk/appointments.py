@@ -1,6 +1,6 @@
 """Save and read appointments."""
 from contextlib import closing
-from datetime import date, time
+from datetime import date, datetime, time
 
 from meddesk.clock import clinic_period
 from meddesk.database import connect
@@ -17,12 +17,20 @@ PRIORITIES = {"routine": "Routine", "urgent": "Urgent", "emergency": "Emergency"
 APPOINTMENT_TYPES = ("Consultation", "Follow-up", "Emergency", "Routine Check")
 
 
+OPEN_STATUSES = ("pending", "booked")  # these can still be cancelled
+
+
+class DoubleBooking(ValueError):
+    """The doctor already has an appointment at that time."""
+
+
 def add_appointment(patient_id: int, doctor_id: int, day: date, start: time,
                     minutes: int, appointment_type: str, status: str = "booked",
                     priority: str = "routine", reason: str = "", notes: str = "") -> int:
     """Check and save an appointment. Return its number.
 
-    Raises ValueError with a message for the user when something is wrong.
+    Raises ValueError with a message for the user when something is wrong, or
+    DoubleBooking when the doctor is not free.
     """
     if minutes <= 0:
         raise ValueError("The appointment must last at least 1 minute.")
@@ -44,6 +52,20 @@ def add_appointment(patient_id: int, doctor_id: int, day: date, start: time,
                 "SELECT 1 FROM doctor WHERE doctor_id = ?", (doctor_id,)).fetchone():
             raise ValueError(f"Doctor {doctor_id} does not exist. Choose one from the list.")
 
+        # The database refuses this too. Here the message can say when.
+        if status not in ("cancelled", "noshow"):
+            taken = connection.execute(
+                """
+                SELECT start_at, end_at FROM appointment
+                WHERE doctor_id = ? AND status NOT IN ('cancelled', 'noshow')
+                  AND datetime(start_at) < datetime(?) AND datetime(end_at) > datetime(?)
+                """, (doctor_id, end_at, start_at)).fetchone()
+            if taken:
+                busy_from, busy_to = (datetime.fromisoformat(moment) for moment in taken)
+                raise DoubleBooking(
+                    f"The doctor is busy from {busy_from:%H:%M} to {busy_to:%H:%M}. "
+                    "Choose another time.")
+
         cursor = connection.execute(
             """
             INSERT INTO appointment (
@@ -54,6 +76,20 @@ def add_appointment(patient_id: int, doctor_id: int, day: date, start: time,
             (patient_id, doctor_id, status, priority, appointment_type,
              start_at, end_at, reason.strip() or None, notes.strip() or None))
         return cursor.lastrowid
+
+
+def cancel_appointment(appointment_id: int) -> None:
+    """Cancel an appointment. It stays in the record, with another status."""
+    with closing(connect()) as connection, connection:
+        row = connection.execute("SELECT status FROM appointment WHERE appointment_id = ?",
+                                 (appointment_id,)).fetchone()
+        if row is None:
+            raise ValueError(f"Appointment {appointment_id} does not exist.")
+        if row["status"] not in OPEN_STATUSES:
+            raise ValueError("Only a booked or pending appointment can be cancelled. "
+                             f"This one is: {STATUSES[row['status']]}.")
+        connection.execute("UPDATE appointment SET status = 'cancelled' WHERE appointment_id = ?",
+                           (appointment_id,))
 
 
 def list_appointments(patient_id: int | None = None) -> list[dict]:
