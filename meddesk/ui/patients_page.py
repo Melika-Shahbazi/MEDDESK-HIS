@@ -19,10 +19,12 @@ from meddesk.fhir_transfer import check_can_send, send_demo_patient
 from meddesk.notes import add_note, list_notes
 from meddesk.patients import GENDERS, get_patient, link_for_patient, search_patients
 from meddesk.pdf_export import export_patient_pdf
+from meddesk.scans import list_scans, load_scan
 from meddesk.ui.background import BackgroundTask
 from meddesk.ui.booking_dialog import BookingDialog
 from meddesk.ui.edit_dialog import EditDialog
 from meddesk.ui.form import Field, TextArea
+from meddesk.ui.scan_dialog import ScanDialog
 from meddesk.ui.widgets import (Message, PersonList, Wristband, button, card, confirm, status,
                                 text_label)
 
@@ -117,6 +119,14 @@ class PatientsPage(QWidget):
         self.note = None
         if may("read notes"):
             self.tabs.addTab(self.build_notes_tab(), "Clinical notes")
+        self.scans_tab = None
+        if may("read scans"):
+            self.scans_tab, scans_layout = scrolling_tab()
+            self.scans = QVBoxLayout()  # one card per scan
+            self.scans.setSpacing(10)
+            scans_layout.addLayout(self.scans)
+            scans_layout.addStretch()
+            self.tabs.addTab(self.scans_tab, "Scans")
 
         right = QVBoxLayout()
         right.setSpacing(12)
@@ -196,6 +206,8 @@ class PatientsPage(QWidget):
             self.show_appointments()
             if self.note is not None:
                 self.show_notes(new_patient=previous != number)
+            if self.scans_tab is not None:
+                self.show_scans()
 
     def show_details(self) -> None:
         empty_layout(self.cards)
@@ -278,6 +290,38 @@ class PatientsPage(QWidget):
             self.notes.addWidget(frame)
         if not notes:
             self.notes.addWidget(text_label("No notes yet.", "muted"))
+
+    def show_scans(self) -> None:
+        """Show one card per scan, with a button to open it."""
+        empty_layout(self.scans)
+        scans = list_scans(self.patient["patient_id"])
+        self.tabs.setTabText(self.tabs.indexOf(self.scans_tab), f"Scans ({len(scans)})")
+        for scan in scans:
+            taken = display_date(date.fromisoformat(scan["taken_on"]))
+            frame, layout = card()
+            row = QHBoxLayout()
+            text = QVBoxLayout()
+            text.setSpacing(2)
+            text.addWidget(text_label(scan["description"], "heading"))
+            text.addWidget(text_label(f"Taken on {taken}"))
+            row.addLayout(text, 1)
+            view = button("Open scan", lambda s=scan: self.open_scan(s), picture="scan")
+            view.setAccessibleName(f"Open {scan['description']} of {taken}")
+            row.addWidget(view)
+            layout.addLayout(row)
+            self.scans.addWidget(frame)
+        if not scans:
+            self.scans.addWidget(text_label("No scans yet.", "muted"))
+
+    def open_scan(self, scan: dict) -> None:
+        """Open the viewer for one scan of the patient on the screen."""
+        try:
+            loaded = load_scan(scan["scan_id"], self.patient)
+        except ValueError as error:
+            self.message.show_text("alert", str(error))
+            return
+        self.message.clear_text()
+        ScanDialog(self, self.patient, loaded).exec()
 
     def keep_draft(self, number: int | None) -> None:
         """Keep an unsaved note with its own patient, when another one is opened.

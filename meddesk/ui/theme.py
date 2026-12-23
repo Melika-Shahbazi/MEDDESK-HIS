@@ -90,6 +90,14 @@ QPushButton:disabled {{
     background: {PAPER}; color: {MUTED_INK}; border: 1px dashed {BORDER};
 }}
 
+QSlider {{ min-height: 44px; border: 3px solid transparent; border-radius: 6px; }}
+QSlider:focus {{ border: 3px solid {FOCUS}; }}
+QSlider::groove:horizontal {{ height: 6px; background: {BORDER}; border-radius: 3px; }}
+QSlider::sub-page:horizontal {{ background: {PETROL}; border-radius: 3px; }}
+QSlider::handle:horizontal {{
+    width: 24px; height: 24px; margin: -9px 0; border-radius: 12px; background: {PETROL};
+}}
+
 QTabWidget::pane {{ border: none; border-top: 1px solid {LINE}; }}
 QTabBar::tab {{
     min-height: 40px; padding: 0 16px; color: {MUTED_INK};
