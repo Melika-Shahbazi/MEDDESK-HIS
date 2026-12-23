@@ -108,17 +108,18 @@ class Wristband(QFrame):
         painter.end()
 
 
-def confirm(parent, title: str, text: str, action: str) -> bool:
+def confirm(parent, title: str, text: str, action: str, keep: str = "Cancel") -> bool:
     """Ask before an important step. Return True if the user agrees.
 
-    Cancel is the default, so pressing Enter by accident does nothing.
+    keep is the text of the button that changes nothing. It is the default, so
+    pressing Enter by accident does nothing.
     """
     box = QMessageBox(parent)
     box.setWindowTitle(title)
     box.setTextFormat(Qt.TextFormat.PlainText)
     box.setText(text)
     agree = box.addButton(action, QMessageBox.ButtonRole.AcceptRole)
-    cancel = box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+    cancel = box.addButton(keep, QMessageBox.ButtonRole.RejectRole)
     box.setDefaultButton(cancel)
     box.setEscapeButton(cancel)
     box.exec()

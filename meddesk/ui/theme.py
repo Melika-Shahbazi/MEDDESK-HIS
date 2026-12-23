@@ -25,6 +25,7 @@ STATUS = {
 }
 
 FONT_FOLDER = Path(__file__).with_name("fonts")
+ARROW = Path(__file__).with_name("arrow-down.svg").as_posix()
 
 STYLE = f"""
 QWidget {{ background: {PAPER}; color: {INK}; font-size: 16px; }}
@@ -33,10 +34,16 @@ QLabel[role="title"] {{ font-size: 26px; font-weight: bold; }}
 QLabel[role="heading"] {{ font-size: 18px; font-weight: bold; }}
 QLabel[role="muted"] {{ color: {MUTED_INK}; }}
 
-QLineEdit, QListWidget {{
+QLineEdit, QListWidget, QPlainTextEdit, QComboBox {{
     background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 4px; padding: 2px;
 }}
-QLineEdit {{ min-height: 38px; padding-left: 10px; }}
+QLineEdit, QComboBox {{ min-height: 38px; padding-left: 10px; }}
+QPlainTextEdit {{ padding: 4px 8px; }}
+QComboBox QAbstractItemView {{
+    background: {SURFACE}; selection-background-color: {SELECTED}; selection-color: {INK};
+}}
+QRadioButton {{ min-height: 38px; padding: 0 6px; border: 3px solid transparent; }}
+QRadioButton:focus {{ border: 3px solid {FOCUS}; border-radius: 4px; }}
 QListWidget {{ outline: 0; }}  /* no second box inside the focused list */
 QListWidget::item {{
     padding: 8px 10px; border-bottom: 1px solid {PAPER}; border-left: 5px solid {SURFACE};
@@ -45,8 +52,11 @@ QListWidget::item:selected {{
     background: {SELECTED}; color: {INK}; border-left: 5px solid {PETROL};
 }}
 /* The padding shrinks by the same amount, so nothing moves on focus. */
-QLineEdit:focus, QListWidget:focus {{ border: 3px solid {FOCUS}; padding: 0px; }}
-QLineEdit:focus {{ padding-left: 8px; }}
+QLineEdit:focus, QListWidget:focus, QComboBox:focus {{
+    border: 3px solid {FOCUS}; padding: 0px;
+}}
+QLineEdit:focus, QComboBox:focus {{ padding-left: 8px; }}
+QPlainTextEdit:focus {{ border: 3px solid {FOCUS}; padding: 2px 6px; }}
 
 QPushButton {{
     min-height: 38px; padding: 0 18px; border-radius: 4px;
@@ -65,6 +75,21 @@ QPushButton:disabled {{
 #navigation QPushButton:checked {{ background: {SURFACE}; color: {NAVY}; }}
 #navigation QPushButton:focus {{ border-color: #F2A97F; }}
 QScrollArea {{ border: none; }}
+
+QComboBox::drop-down {{ border: none; width: 34px; }}
+QComboBox::down-arrow {{ image: url("{ARROW}"); width: 14px; height: 14px; }}
+QRadioButton::indicator {{
+    width: 16px; height: 16px; border: 2px solid {MUTED_INK}; border-radius: 10px;
+    background: {SURFACE};
+}}
+QRadioButton::indicator:checked {{
+    width: 8px; height: 8px; border: 6px solid {PETROL};
+}}
+QScrollBar:vertical {{ background: {PAPER}; width: 14px; margin: 0; }}
+QScrollBar::handle:vertical {{
+    background: {BORDER}; border-radius: 5px; margin: 2px; min-height: 44px;
+}}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 """
 
 

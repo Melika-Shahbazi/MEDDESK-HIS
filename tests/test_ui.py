@@ -1,19 +1,20 @@
 """Use the window as a person would: type, select, click."""
 import copy
 import os
-from datetime import date
+from datetime import date, timedelta
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # no window on the screen
 
 import pytest
 from PySide6.QtCore import QEventLoop, QTimer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 
-from meddesk.clock import age_on, display_date
+from meddesk.clock import age_on, clinic_today, display_date
 from meddesk.database import create_tables
 from meddesk.demo_data import load_demo_data
 from meddesk.patients import get_patient, list_patients
-from meddesk.ui import fhir_page, patients_page
+from meddesk.appointments import list_appointments
+from meddesk.ui import booking_dialog, fhir_page, patients_page, register_page
 from meddesk.ui.main_window import MainWindow
 from meddesk.ui.theme import apply_theme
 from tests.test_fhir_client import FOUND
@@ -41,7 +42,7 @@ def answers(monkeypatch):
     """Answer the confirmation windows. Returns the texts that were shown."""
     shown = []
 
-    def reply(_parent, _title, text, _action):
+    def reply(_parent, _title, text, _action, keep="Cancel"):
         shown.append(text)
         return reply.agree
 
@@ -49,6 +50,7 @@ def answers(monkeypatch):
     shown_and_reply = (shown, reply)
     monkeypatch.setattr(patients_page, "confirm", reply)
     monkeypatch.setattr(fhir_page, "confirm", reply)
+    monkeypatch.setattr(register_page, "confirm", reply)
     return shown_and_reply
 
 
@@ -214,3 +216,155 @@ def test_controls_are_large_enough_and_have_names(window):
             page.search_button, page.import_button, page.name]
         for widget in [*fields, *window.menu_buttons]:
             assert widget.height() >= 44, widget
+
+
+def fill(page, **values):
+    """Type values into the form of a page."""
+    for name, value in values.items():
+        control = page.fields[name].control
+        if hasattr(control, "select_value"):
+            control.select_value(value)
+        elif hasattr(control, "setPlainText"):
+            control.setPlainText(value)
+        else:
+            control.setText(value)
+
+
+def test_register_a_patient(window):
+    page = window.register_page
+    window.open_page(page)
+    fill(page, first_name="Tara", last_name="Demotest", birth_date="07 03 1988",
+         gender="female", phone="+00 9", doctor_id=2, blood_type="O-", notes="Line 1")
+    assert "07 Mar 1988, " in page.fields["birth_date"].hint.text()
+    page.fields["allergies"].control.buttons["recorded"].click()
+    fill(page, allergy_list="Latex\n\nAspirin")
+    page.save()
+    patient = get_patient(21)
+    assert {key: patient[key] for key in (
+        "first_name", "birth_date", "gender", "phone", "doctor_name", "blood_type",
+        "notes", "allergies", "email")} == {
+        "first_name": "Tara", "birth_date": "1988-03-07", "gender": "female",
+        "phone": "+00 9", "doctor_name": "Bruno Demonerve", "blood_type": "O-",
+        "notes": "Line 1", "allergies": "Latex\nAspirin", "email": None}
+    assert window.pages.currentWidget() is window.patients_page
+    assert window.patients_page.wristband.name.text() == "Tara Demotest"
+    # The next patient starts with an empty form.
+    assert page.fields["first_name"].control.text() == ""
+    assert page.fields["allergies"].control.value() == "not_recorded"
+
+
+def test_registration_errors_are_next_to_the_fields(window):
+    page = window.register_page
+    window.open_page(page)
+    fill(page, first_name="Tara", birth_date="31 02 1988")
+    page.fields["allergies"].control.buttons["recorded"].click()
+    QApplication.processEvents()  # let Qt activate the window
+    page.save()
+    shown = {name for name, field in page.fields.items() if field.error.isVisible()}
+    assert shown == {"last_name", "birth_date", "gender", "allergy_list"}
+    assert "4 fields" in page.message.text()
+    assert page.fields["last_name"].control.hasFocus()  # the first wrong field
+    assert page.fields["first_name"].control.text() == "Tara"  # nothing is lost
+    assert len(list_patients()) == 20
+
+
+def test_hidden_allergy_list_is_not_saved(window):
+    page = window.register_page
+    fill(page, first_name="Tara", last_name="Demotest", birth_date="07 03 1988", gender="female",
+         allergy_list="Latex")
+    page.fields["allergies"].control.buttons["none_known"].click()
+    page.save()
+    assert (get_patient(21)["allergy_status"], get_patient(21)["allergies"]) == ("none_known", None)
+
+
+def test_registering_the_same_person_needs_a_confirmation(window, answers):
+    answers[1].agree = False
+    page = window.register_page
+    fill(page, first_name="alma", last_name="DEMOBIRCH", birth_date="05 04 1990", gender="female")
+    page.save()
+    assert "(ID 1)" in answers[0][0]
+    assert len(list_patients()) == 20
+
+
+@pytest.fixture
+def booking(window):
+    window.patients_page.list.setCurrentRow(0)
+    dialog = booking_dialog.BookingDialog(window.patients_page, window.patients_page.patient)
+    dialog.show()
+    yield dialog
+    dialog.close()
+
+
+def next_monday():
+    """A working day in the future with no demo appointments."""
+    day = max(clinic_today(), date(2027, 2, 1)) + timedelta(days=7)
+    return day - timedelta(days=day.weekday())
+
+
+def test_book_and_double_booking(window, booking):
+    day = next_monday()
+    before = len(list_appointments(1))
+    values = {"doctor": 1, "type": "Consultation", "day": f"{day:%d %m %Y}", "start": "09:00",
+              "reason": "Check"}
+    fill(booking, **values)
+    assert booking.fields["day"].hint.text().startswith("Monday ")
+    booking.save()
+    assert booking.result() == booking.DialogCode.Accepted
+    saved = [a for a in list_appointments(1) if a["start_at"].startswith(day.isoformat())]
+    assert len(saved) == 1 and len(list_appointments(1)) == before + 1
+    assert (saved[0]["reason"], saved[0]["end_at"][11:16]) == ("Check", "09:30")
+
+    # The same doctor and time for another patient
+    other = booking_dialog.BookingDialog(window.patients_page, get_patient(2))
+    other.show()
+    fill(other, **values)
+    other.save()
+    assert other.isVisible()
+    assert "busy from 09:00 to 09:30" in other.fields["start"].error.text()
+    other.close()
+
+
+def test_booking_errors(booking):
+    fill(booking, doctor=None, day="01 01 2020")
+    booking.save()
+    shown = {name for name, field in booking.fields.items() if field.error.isVisible()}
+    assert shown == {"doctor", "type", "day", "start"}
+    assert "in the past" in booking.fields["day"].error.text()
+
+
+def test_cancel_an_appointment(window, answers):
+    page = window.patients_page
+    patient_id = next(a["patient_id"] for a in list_appointments() if a["status"] == "booked")
+    page.show_patient(patient_id, "")
+    QApplication.processEvents()  # Qt shows new rows a moment later
+    buttons = [b for b in page.scroll.findChildren(QPushButton) if b.isVisible()]
+    open_before = [a for a in list_appointments(patient_id) if a["status"] in ("booked", "pending")]
+    assert len(buttons) == len(open_before)
+    buttons[0].click()
+    changed = [a for a in list_appointments(patient_id)
+               if a["appointment_id"] == open_before[0]["appointment_id"]][0]
+    assert changed["status"] == "cancelled"
+    assert page.wristband.name.text() in answers[0][0]
+    assert "Cancelled for" in page.message.text()
+
+
+def test_save_pdf_names_the_patient(window, answers, monkeypatch, temporary_data_folder):
+    opened = []
+    monkeypatch.setattr(patients_page.QDesktopServices, "openUrl", opened.append)
+    window.patients_page.list.setCurrentRow(0)
+    window.patients_page.pdf_button.click()
+    assert "Alma Demobirch, ID 1" in answers[0][0]
+    path = temporary_data_folder.resolve() / "pdf" / "patient-1.pdf"
+    assert path.exists() and [url.toLocalFile() for url in opened] == [str(path)]
+
+
+def test_mouse_wheel_does_not_change_a_choice(window):
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    control = window.register_page.fields["gender"].control
+    control.select_value("female")
+    event = QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120),
+                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                        Qt.ScrollPhase.NoScrollPhase, False)
+    QApplication.sendEvent(control, event)
+    assert control.currentData() == "female"

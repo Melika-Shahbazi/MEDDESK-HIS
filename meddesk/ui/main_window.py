@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QMainWindow, QStackedW
 
 from meddesk.ui.fhir_page import FhirPage
 from meddesk.ui.patients_page import PatientsPage
+from meddesk.ui.register_page import RegisterPage
 from meddesk.ui.widgets import button, text_label
 
 
@@ -15,6 +16,8 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(900, 600)
 
         self.patients_page = PatientsPage()
+        self.register_page = RegisterPage()
+        self.register_page.registered.connect(self.open_patient)
         self.fhir_page = FhirPage()
         self.fhir_page.imported.connect(self.open_patient)
         self.pages = QStackedWidget()
@@ -27,7 +30,9 @@ class MainWindow(QMainWindow):
         menu.addSpacing(16)
         group = QButtonGroup(self)  # only one can be checked at a time
         self.menu_buttons = []
-        for title, page in [("Patients", self.patients_page), ("FHIR server", self.fhir_page)]:
+        for title, page in [("Patients", self.patients_page),
+                            ("Register patient", self.register_page),
+                            ("FHIR server", self.fhir_page)]:
             self.pages.addWidget(page)
             item = button(title, lambda page=page: self.open_page(page))
             item.setCheckable(True)
@@ -52,7 +57,7 @@ class MainWindow(QMainWindow):
         self.menu_buttons[self.pages.indexOf(page)].setChecked(True)
 
     def open_patient(self, patient_id: int, message: str) -> None:
-        """Show a patient that was just imported."""
+        """Show a patient that was just registered or imported."""
         self.open_page(self.patients_page)
         self.patients_page.show_patient(patient_id, message)
 
