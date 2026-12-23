@@ -34,7 +34,7 @@ class EditDialog(QDialog):
         self.patient = patient
         self.name = f"{patient['first_name']} {patient['last_name']}"
         self.setWindowTitle("Edit patient")
-        self.resize(820, 780)
+        self.resize(960, 780)
 
         wristband = Wristband()  # shows what is saved now, not what is typed
         wristband.show_patient(patient)
@@ -72,9 +72,10 @@ class EditDialog(QDialog):
             self.message.show_text("info", "Nothing was changed.")
             return
 
-        labels = {name: field.label.text().removesuffix(" (optional)")
+        labels = {name: field.label.text()
                   for name, field in self.form.fields.items()}
-        labels.update(allergy_status="Allergy status", allergies="Allergies")
+        labels.update(allergy_status="Allergy status", allergies="Allergies",
+                      birth_date="Birth date")
         lines = [f"{labels[field]}: {describe_value(field, before)}  →  {describe_value(field, after)}"
                  for field, (before, after) in changes.items()]
         text = (f"Change the record of {self.name}, ID {self.patient['patient_id']}?\n\n"

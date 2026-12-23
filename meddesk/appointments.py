@@ -81,6 +81,22 @@ def add_appointment(patient_id: int, doctor_id: int, day: date, start: time,
         return cursor.lastrowid
 
 
+def busy_periods(doctor_id: int, day: date) -> list[tuple[datetime, datetime]]:
+    """Return from when to when a doctor is busy on one day. Never with whom."""
+    require("book appointment")
+    midnight, next_midnight = clinic_period(day, time(0), 24 * 60)
+    with closing(connect()) as connection:
+        rows = connection.execute(
+            """
+            SELECT start_at, end_at FROM appointment
+            WHERE doctor_id = ? AND status NOT IN ('cancelled', 'noshow')
+              AND datetime(start_at) < datetime(?) AND datetime(end_at) > datetime(?)
+            ORDER BY datetime(start_at)
+            """, (doctor_id, next_midnight, midnight)).fetchall()
+    return [(datetime.fromisoformat(row["start_at"]), datetime.fromisoformat(row["end_at"]))
+            for row in rows]
+
+
 def cancel_appointment(appointment_id: int) -> None:
     """Cancel an appointment. It stays in the record, with another status."""
     require("cancel appointment")

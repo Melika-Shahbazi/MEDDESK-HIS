@@ -72,6 +72,7 @@ QWidget {{ color: {c['ink']}; font-family: Figtree; font-size: 17px; }}
 QLabel {{ background: transparent; }}
 QLabel[role="title"] {{ font-size: 38px; font-weight: 700; }}
 QLabel[role="heading"] {{ font-size: 24px; font-weight: 600; }}
+QLabel[role="section"] {{ font-size: 21px; font-weight: 600; }}
 QLabel[role="strong"] {{ font-weight: 600; }}
 QLabel[role="label"] {{ font-size: 15px; font-weight: 600; }}
 QLabel[role="muted"] {{ color: {c['muted']}; font-size: 15px; }}
@@ -86,6 +87,7 @@ QLineEdit, QComboBox {{
 QLineEdit:focus, QComboBox:focus {{
     border: 3px solid {c['focus']}; min-height: 46px; max-height: 46px; padding: 0 18px;
 }}
+QLineEdit[wrong="true"], QPlainTextEdit[wrong="true"] {{ border: 2px solid {c['red_text']}; }}
 QPlainTextEdit {{
     background: {c['field']}; border: 1px solid {c['border']}; border-radius: 26px;
     padding: 10px 16px;
@@ -112,13 +114,23 @@ QHeaderView::section {{
 QTableWidget::item {{ border-bottom: 1px solid {c['line']}; padding: 0 14px; }}
 QTableWidget::item:selected {{ background: {c['hover']}; color: {c['ink']}; }}
 
-QRadioButton {{ min-height: 38px; padding: 0 6px; border: 3px solid transparent; }}
-QRadioButton:focus {{ border: 3px solid {c['focus']}; border-radius: 22px; }}
-QRadioButton::indicator {{
-    width: 16px; height: 16px; border: 2px solid {c['ink']}; border-radius: 10px;
-    background: {c['field']};
+QRadioButton {{
+    background: {c['field']}; min-height: 46px; max-height: 46px; padding: 0 10px;
+    border: 3px solid {c['field']}; border-radius: 26px; font-size: 16px; font-weight: 600;
+    spacing: 8px;
 }}
-QRadioButton::indicator:checked {{ width: 8px; height: 8px; border: 6px solid {c['ink']}; }}
+QRadioButton:hover {{ background: {c['hover']}; border-color: {c['hover']}; }}
+QRadioButton:checked {{ background: {c['ink']}; color: {c['bg']}; border-color: {c['ink']}; }}
+QRadioButton:focus {{ border-color: {c['border']}; }}
+QRadioButton::indicator {{
+    width: 20px; height: 20px; border: 2px solid {c['ink']}; border-radius: 12px;
+    background: transparent;
+}}
+QRadioButton::indicator:checked {{  /* a ring with a dot in the middle */
+    border-color: {c['bg']};
+    background: qradialgradient(cx: 0.5, cy: 0.5, radius: 0.5, fx: 0.5, fy: 0.5,
+        stop: 0 {c['bg']}, stop: 0.55 {c['bg']}, stop: 0.62 {c['ink']}, stop: 1 {c['ink']});
+}}
 
 QPushButton {{
     min-height: 52px; max-height: 52px; padding: 0 26px; border: none; border-radius: 26px;
@@ -160,6 +172,32 @@ QPushButton:disabled, QPushButton[role="primary"]:disabled {{
     background: {c['hover']}; color: {c['muted']};
 }}
 
+QPushButton[large="true"] {{ min-height: 60px; max-height: 60px; border-radius: 30px; font-size: 18px; }}
+QPushButton[large="true"]:focus {{ min-height: 54px; max-height: 54px; }}
+QPushButton[role="option"] {{
+    min-height: 136px; max-height: 136px; border-radius: 28px; padding: 0; min-width: 100px;
+}}
+QPushButton[role="option"]:checked {{ background: {c['ink']}; }}
+QPushButton[role="option"]:focus {{ min-height: 130px; max-height: 130px; border-color: {c['border']}; }}
+QFrame[role="week"] {{ background: {c['card']}; border-radius: 34px; }}
+QPushButton[role="day"] {{
+    background: transparent; min-height: 74px; max-height: 74px; border-radius: 30px; padding: 0;
+}}
+QPushButton[role="day"]:hover {{ background: {c['hover']}; }}
+QPushButton[role="day"]:checked {{ background: {c['field']}; }}
+QPushButton[role="day"]:focus {{ min-height: 68px; max-height: 68px; }}
+QPushButton[role="day"]:disabled {{ background: transparent; }}
+QPushButton[role="slot"] {{
+    min-height: 44px; max-height: 44px; border-radius: 22px; padding: 0; font-size: 16px;
+}}
+QPushButton[role="slot"]:checked {{ background: {c['button']}; color: white; }}
+QPushButton[role="slot"]:focus {{ min-height: 38px; max-height: 38px; }}
+QPushButton[role="slot"]:disabled {{
+    background: transparent; color: {c['muted']}; border: 1px solid {c['line']};
+    min-height: 42px; max-height: 42px; font-size: 14px; font-weight: 400;
+}}
+
+QPushButton[role="round"]:disabled {{ background: {c['card']}; }}
 QToolButton[role="action"] {{
     background: transparent; border: 3px solid transparent; border-radius: 16px;
     font-size: 15px; font-weight: 500; padding: 0;
@@ -190,6 +228,8 @@ QFrame[role="card"] QFrame[role="pills"] QPushButton:checked {{
 QFrame[role="pills"] QPushButton:focus {{
     min-height: 42px; max-height: 42px; padding: 0 17px;
 }}
+QFrame[narrow="true"] QPushButton {{ padding: 0 14px; }}
+QFrame[narrow="true"] QPushButton:focus {{ padding: 0 11px; }}
 
 #question {{ background: {c['ink']}; border-radius: 28px; }}
 #question QLabel {{ color: {c['bg']}; }}

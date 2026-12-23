@@ -7,8 +7,8 @@ from datetime import date
 
 from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QDialog, QGridLayout, QHBoxLayout, QLineEdit, QScrollArea,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QDialog, QGridLayout, QHBoxLayout, QLineEdit, QVBoxLayout,
+                               QWidget)
 
 from meddesk.access import may
 from meddesk.appointments import OPEN_STATUSES, cancel_appointment, list_appointments
@@ -25,9 +25,9 @@ from meddesk.scans import list_scans, load_scan
 from meddesk.ui.background import BackgroundTask
 from meddesk.ui.cards import (ActionButton, DepartmentPicture, DetailTile, appointment_card,
                               note_card)
-from meddesk.ui.booking_dialog import BookingDialog
 from meddesk.ui.edit_dialog import EditDialog
 from meddesk.ui.form import Field, TextArea
+from meddesk.ui.layouts import empty_layout, scrolling_tab
 from meddesk.ui.scan_dialog import ScanDialog
 from meddesk.ui.widgets import (Message, PersonList, PillTabs, TwoWeights, Wristband, button, card,
                                 confirm, text_label)
@@ -41,30 +41,9 @@ def patient_name(patient: dict) -> str:
     return f"{patient['first_name']} {patient['last_name']}"
 
 
-def scrolling_tab() -> tuple[QScrollArea, QVBoxLayout]:
-    """Create a tab that scrolls. Return it with the layout to fill."""
-    content = QWidget()
-    layout = QVBoxLayout(content)
-    layout.setContentsMargins(0, 0, 6, 4)
-    layout.setSpacing(12)
-    area = QScrollArea()
-    area.setWidgetResizable(True)
-    area.setWidget(content)
-    area.setMinimumHeight(1)  # in a low window this gives way, never the wristband
-    return area, layout
-
-
-def empty_layout(layout) -> None:
-    """Remove everything from a layout."""
-    while layout.count():
-        item = layout.takeAt(0)
-        if item.widget():
-            item.widget().hide()  # deleteLater() waits: do not show it meanwhile
-            item.widget().deleteLater()
-
-
 class PatientsPage(QWidget):
     register = Signal()  # the reception wants to register somebody
+    booking = Signal(dict)  # the reception wants to book for this patient
 
     def __init__(self, area: str = "Reception", title: str = "Patients"):
         """area is the light first word of the heading."""
@@ -118,7 +97,8 @@ class PatientsPage(QWidget):
         action_row = QHBoxLayout(self.actions)
         action_row.setContentsMargins(0, 0, 0, 0)
         action_row.setSpacing(8)
-        self.book_button = ActionButton("Book appointment", "calendar", self.book, primary=True)
+        self.book_button = ActionButton("Book appointment", "calendar",
+                                        lambda: self.booking.emit(self.patient), primary=True)
         self.edit_button = ActionButton("Edit details", "edit", self.edit)
         self.pdf_button = ActionButton("Save PDF", "download_pdf", self.save_pdf)
         self.send_button = ActionButton("Send to FHIR", "fhir_server", self.send)
@@ -432,14 +412,6 @@ class PatientsPage(QWidget):
         self.note.control.clear()
         self.show_notes(new_patient=False)
         self.message.show_text("ok", f"Note saved for {name}.")
-
-    def book(self) -> None:
-        """Open the booking window for the patient on the screen."""
-        dialog = BookingDialog(self, self.patient)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.refresh()
-            self.message.show_text(
-                "ok", f"Booked for {patient_name(self.patient)}: {dialog.summary()}.")
 
     def edit(self) -> None:
         """Open the window to edit the patient on the screen."""

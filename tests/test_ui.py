@@ -2,7 +2,7 @@
 import copy
 import os
 from contextlib import closing
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # no window on the screen
 
@@ -10,11 +10,11 @@ import pytest
 from PySide6.QtCore import QEventLoop, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QPushButton
 
-from meddesk.clock import age_on, clinic_today, display_date
-from meddesk.appointments import list_appointments
+from meddesk.clock import age_on, clinic_today, display_date, short_day
+from meddesk.appointments import add_appointment, list_appointments
 from meddesk.database import connect
 from meddesk.patients import get_patient, look_alikes, search_patients
-from meddesk.ui import booking_dialog, edit_dialog, fhir_page, hl7_page, main_window, patients_page, register_page, theme, users_page
+from meddesk.ui import edit_dialog, fhir_page, hl7_page, main_window, patients_page, register_page, theme, users_page, workspace
 from meddesk.ui.workspace import Workspace
 from meddesk.ui.theme import apply_theme
 from meddesk.users import log_in
@@ -52,7 +52,7 @@ def answers(monkeypatch):
     reply.agree = True
     shown_and_reply = (shown, reply)
     for page in (patients_page, fhir_page, register_page, edit_dialog, users_page, main_window,
-                 hl7_page):
+                 hl7_page, workspace):
         monkeypatch.setattr(page, "confirm", reply)
     return shown_and_reply
 
@@ -377,10 +377,9 @@ def test_registering_the_same_person_needs_a_confirmation(window, answers):
 @pytest.fixture
 def booking(window):
     window.patients_page.list.setCurrentRow(0)
-    dialog = booking_dialog.BookingDialog(window.patients_page, window.patients_page.patient)
-    dialog.show()
-    yield dialog
-    dialog.close()
+    window.patients_page.book_button.click()
+    assert window.pages.currentWidget() is window.booking_page
+    return window.booking_page
 
 
 def next_monday():
@@ -389,35 +388,103 @@ def next_monday():
     return day - timedelta(days=day.weekday())
 
 
-def test_book_and_double_booking(window, booking):
+def choose(page, doctor_id, kind, day, at):
+    next(b for b in page.doctor_group.buttons() if b.doctor["doctor_id"] == doctor_id).click()
+    page.kind.buttons[kind].click()
+    page.date.setText(f"{day:%d %m %Y}")
+    time_button(page, at).click()
+
+
+def time_button(page, at):
+    return next(b for b in page.time_group.buttons() if b.text().startswith(at))
+
+
+def test_book_and_taken_times(window, booking):
     day = next_monday()
     before = len(list_appointments(1))
-    values = {"doctor": 1, "type": "Consultation", "day": f"{day:%d %m %Y}", "start": "09:00",
-              "reason": "Check"}
-    fill(booking, **values)
-    assert booking.fields["day"].hint.text().startswith("Monday ")
-    booking.save()
-    assert booking.result() == booking.DialogCode.Accepted
+    assert not booking.book_button.isEnabled()
+    choose(booking, 1, "Consultation", day, "09:00")
+    assert [label.text() for label in booking.lines][2:] == [
+        short_day(day), "at 09:00", "Consultation, 30 minutes"]
+    booking.reason.control.setPlainText("Check")
+    booking.book_button.click()
     saved = [a for a in list_appointments(1) if a["start_at"].startswith(day.isoformat())]
     assert len(saved) == 1 and len(list_appointments(1)) == before + 1
     assert (saved[0]["reason"], saved[0]["end_at"][11:16]) == ("Check", "09:30")
+    # Back at the patient, with a message that names them
+    assert window.pages.currentWidget() is window.patients_page
+    assert window.booking_page is None
+    assert "Booked for Alma Demobirch: Monday" in window.patients_page.message.text()
 
     # The same doctor and time for another patient
-    other = booking_dialog.BookingDialog(window.patients_page, get_patient(2))
-    other.show()
-    fill(other, **values)
-    other.save()
-    assert other.isVisible()
-    assert "busy from 09:00 to 09:30" in other.fields["start"].error.text()
-    other.close()
+    window.patients_page.list.setCurrentRow(1)
+    window.patients_page.book_button.click()
+    other = window.booking_page
+    choose(other, 1, "Consultation", day, "10:00")
+    taken = [b.text() for b in other.time_group.buttons() if not b.isEnabled()]
+    assert taken == ["08:45 taken", "09:00 taken", "09:15 taken"]  # 08:45 would last until 09:15
+    other.minutes.buttons[15].click()
+    assert other.start is None  # another length: choose the time again
+    assert time_button(other, "08:45").isEnabled()
+
+    # Somebody else books the same time while this page is open.
+    time_button(other, "11:00").click()
+    add_appointment(3, 1, day, time(11), 15, "Follow-up")
+    other.book_button.click()
+    assert "busy from 11:00 to 11:15" in other.message.text()
+    assert other.start is None and not time_button(other, "11:00").isEnabled()
 
 
-def test_booking_errors(booking):
-    fill(booking, doctor=None, day="01 01 2020")
-    booking.save()
-    shown = {name for name, field in booking.fields.items() if field.error.isVisible()}
-    assert shown == {"doctor", "type", "day", "start"}
-    assert "in the past" in booking.fields["day"].error.text()
+def test_booking_needs_everything_and_no_past_day(booking):
+    texts = []
+    for button in (booking.kind.buttons["Follow-up"], None):
+        texts.append(booking.missing.text())
+        if button:
+            button.click()
+    assert texts == ["Choose what it is for.", "Choose a day."]  # the doctor is known
+    booking.date.setText("01 01 2020")
+    assert "in the past" in booking.date_error.text() and booking.day is None
+    booking.choose_day(next_monday())
+    time_button(booking, "09:00").click()
+    assert booking.book_button.isEnabled()
+    booking.move_week(7)  # another week: choose the day and time again
+    assert booking.day is None and not booking.book_button.isEnabled()
+    while booking.before.isEnabled():
+        booking.move_week(-7)
+    past = [b.isEnabled() for b in booking.day_buttons]
+    assert past == [n >= clinic_today().weekday() for n in range(7)]
+
+
+def test_leaving_a_booking_asks_only_when_text_is_lost(window, booking, answers):
+    booking.reason.control.setPlainText("Pain")
+    answers[1].agree = False
+    window.menu_buttons[1].click()
+    assert window.pages.currentWidget() is booking and window.unsaved()
+    assert window.menu_buttons[0].isChecked()
+    assert "Alma Demobirch" in answers[0][0]
+    answers[1].agree = True
+    window.menu_buttons[1].click()
+    assert window.pages.currentWidget() is window.register_page and window.booking_page is None
+
+
+def test_register_button_works_when_the_form_is_complete(window):
+    page = window.register_page
+    window.open_page(page)
+    assert not page.save_button.isEnabled() and page.reason.text() == "Enter the first name."
+    fill(page, first_name="Alma", birth_date="31 02 1988")
+    page.form.fields["birth_date"].control.editingFinished.emit()  # the user leaves the field
+    assert page.form.fields["birth_date"].error.isVisible()
+    fill(page, birth_date="07 03 1988")
+    assert not page.form.fields["birth_date"].error.isVisible()
+    assert page.card.values["Name"].text() == "Alma [last name]"
+    fill(page, last_name="Demobirch")
+    page.form.fields["gender"].control.buttons["female"].click()
+    assert page.save_button.isEnabled() and not page.reason.isVisible()
+    assert page.card.values["Allergies"].text() == "Allergies not recorded"
+    text = page.similar.text()
+    assert "Alma Demobirch (ID 1)" in text and "Alma Demobirk (ID 2)" in text
+    fill(page, last_name="Demotest")
+    assert not page.similar.isVisible()
 
 
 def test_cancel_an_appointment(window, answers):
@@ -450,10 +517,10 @@ def test_save_pdf_names_the_patient(window, answers, monkeypatch, temporary_data
 def test_mouse_wheel_does_not_change_a_choice(window):
     from PySide6.QtCore import QPoint, QPointF, Qt
     from PySide6.QtGui import QWheelEvent
-    control = window.register_page.form.fields["gender"].control
-    control.select_value("female")
+    control = window.register_page.form.fields["blood_type"].control
+    control.select_value("O-")
     event = QWheelEvent(QPointF(5, 5), QPointF(5, 5), QPoint(), QPoint(0, -120),
                         Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
                         Qt.ScrollPhase.NoScrollPhase, False)
     QApplication.sendEvent(control, event)
-    assert control.currentData() == "female"
+    assert control.currentData() == "O-"

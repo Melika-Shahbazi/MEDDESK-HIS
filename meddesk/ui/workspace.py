@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QStack
 from meddesk.access import current_user
 from meddesk.doctors import own_department
 from meddesk.ui.audit_page import AuditPage
+from meddesk.ui.booking_page import BookingPage
 from meddesk.ui.fhir_page import FhirPage
 from meddesk.ui.hl7_page import Hl7Page
 from meddesk.ui.icons import circle, pixmap
@@ -14,7 +15,7 @@ from meddesk.ui.patients_page import PatientsPage
 from meddesk.ui.register_page import RegisterPage
 from meddesk.ui.theme import colors, switch_mode
 from meddesk.ui.users_page import UsersPage
-from meddesk.ui.widgets import TwoWeights, button, round_button, text_label
+from meddesk.ui.widgets import TwoWeights, button, confirm, round_button, text_label
 from meddesk.users import ROLES
 
 
@@ -94,10 +95,11 @@ class Workspace(QWidget):
     def build_pages(self, role: str) -> list[tuple[str, str, QWidget]]:
         """Return (title, icon, page) for what this role can do."""
         self.patients_page = self.register_page = self.fhir_page = None
-        self.hl7_page = None
+        self.hl7_page = self.booking_page = None
         if role == "reception":
             self.patients_page = PatientsPage()
             self.patients_page.register.connect(lambda: self.open_page(self.register_page))
+            self.patients_page.booking.connect(self.open_booking)
             self.register_page = RegisterPage()
             self.register_page.registered.connect(self.open_patient)
             self.fhir_page = FhirPage()
@@ -118,9 +120,37 @@ class Workspace(QWidget):
         raise ValueError(f"No pages for the role {role}")
 
     def open_page(self, page: QWidget) -> None:
-        self.pages.setCurrentWidget(page)
+        """Open a page of the menu. A booking that was not finished is closed."""
+        if not self.close_booking():
+            page = self.patients_page  # stay: the booking belongs to this page
+        else:
+            self.pages.setCurrentWidget(page)
         self.menu_buttons[self.pages.indexOf(page)].setChecked(True)
         self.set_focus()
+
+    def open_booking(self, patient: dict) -> None:
+        """Open a new booking page for this patient."""
+        self.booking_page = BookingPage(patient)
+        self.booking_page.closed.connect(lambda: self.open_page(self.patients_page))
+        self.booking_page.booked.connect(self.open_patient)
+        self.pages.addWidget(self.booking_page)
+        self.pages.setCurrentWidget(self.booking_page)
+        self.set_focus()
+
+    def close_booking(self) -> bool:
+        """Remove the booking page. Return False if the user wants to stay."""
+        page = self.booking_page
+        if page is None:
+            return True
+        if page.unsaved() and not confirm(
+                self, "Leave the booking", f"Leave without booking for {page.name}?\n\n"
+                "The reason and the notes you typed are lost.", "Leave", keep="Stay"):
+            return False
+        self.booking_page = None
+        self.pages.removeWidget(page)
+        page.hide()
+        page.deleteLater()  # the next booking starts empty
+        return True
 
     def set_focus(self) -> None:
         """Put the keyboard where the work starts: the search, or the navigation."""
@@ -133,9 +163,9 @@ class Workspace(QWidget):
         self.patients_page.show_patient(patient_id, message)
 
     def unsaved(self) -> bool:
-        """Return True if a note or a new patient was typed and not saved."""
+        """Return True if a note, a new patient or a booking was typed and not saved."""
         return any(page is not None and page.unsaved()
-                   for page in (self.patients_page, self.register_page))
+                   for page in (self.patients_page, self.register_page, self.booking_page))
 
     def wait_for_tasks(self) -> None:
         """Wait for network calls: at most a few seconds, they have a time limit."""

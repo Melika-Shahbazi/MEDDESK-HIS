@@ -10,7 +10,6 @@ from meddesk.access import COMMAND_LINE, audit_entries, current_user, start_sess
 from meddesk.notes import list_notes
 from meddesk.patients import get_patient, search_patients
 from meddesk.ui import main_window, patients_page, theme, users_page
-from meddesk.ui.booking_dialog import BookingDialog
 from meddesk.ui.edit_dialog import EditDialog
 from meddesk.ui.main_window import MainWindow
 from tests.test_ui import answers, application, fill, window  # noqa: F401  (fixtures)
@@ -120,7 +119,7 @@ def test_first_key_after_sleep_locks_and_is_not_typed(app, people, clock):
 
 def test_lock_closes_a_window_with_a_patient(app, people):
     workspace = log_in_as(app, people, "reception")
-    dialog = BookingDialog(workspace.patients_page, get_patient(1))
+    dialog = EditDialog(workspace.patients_page, get_patient(1))
     dialog.show()
     app.lock()
     assert not dialog.isVisible()

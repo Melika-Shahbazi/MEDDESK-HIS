@@ -9,7 +9,8 @@ from meddesk.appointments import OPEN_STATUSES, STATUSES, list_appointments
 from meddesk.clock import display_day
 from meddesk.config import CLINIC_TIME_ZONE
 from meddesk.patients import get_patient
-from meddesk.ui.patients_page import STATUS_KINDS, scrolling_tab
+from meddesk.ui.layouts import scrolling_tab
+from meddesk.ui.patients_page import STATUS_KINDS
 from meddesk.ui.widgets import Wristband, card, status, text_label
 
 

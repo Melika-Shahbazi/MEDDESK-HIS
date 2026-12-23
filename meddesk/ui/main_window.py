@@ -94,8 +94,8 @@ class MainWindow(QMainWindow):
 
     def ask_to_log_out(self) -> None:
         if self.workspace.unsaved() and not confirm(
-                self, "Log out", "Something you typed is not saved: a clinical note or a new "
-                "patient. Log out and lose it?", "Log out and lose it", keep="Stay"):
+                self, "Log out", "Something you typed is not saved: a clinical note, a new "
+                "patient or a booking. Log out and lose it?", "Log out and lose it", keep="Stay"):
             return
         self.end_workspace()
 
@@ -115,8 +115,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # Qt calls this when the window closes
         if self.workspace is not None and self.workspace.unsaved() and not confirm(
-                self, "Close MedDesk", "Something you typed is not saved: a clinical note or a "
-                "new patient. Close and lose it?", "Close and lose it", keep="Stay"):
+                self, "Close MedDesk", "Something you typed is not saved: a clinical note, a "
+                "new patient or a booking. Close and lose it?", "Close and lose it", keep="Stay"):
             event.ignore()
             return
         self.timer.stop()

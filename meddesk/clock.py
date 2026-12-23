@@ -35,6 +35,8 @@ def clinic_period(day: date, start: time, minutes: int) -> tuple[str, str]:
 # Fixed names: strftime("%b") would change with the computer's language.
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August",
+               "September", "October", "November", "December")
 
 
 def display_date(day: date) -> str:

@@ -1,9 +1,9 @@
 """Parts of a form: a field with its label, hint and error message."""
 from datetime import date
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QButtonGroup, QComboBox, QLineEdit, QPlainTextEdit,
-                               QRadioButton, QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QHBoxLayout, QLineEdit,
+                               QPlainTextEdit, QRadioButton, QScrollArea, QVBoxLayout, QWidget)
 
 from meddesk.clock import display_date, parse_date
 from meddesk.ui.widgets import Message, text_label
@@ -45,10 +45,16 @@ class Field(QWidget):
     def __init__(self, label: str, control: QWidget, hint: str = "", required: bool = False):
         super().__init__()
         self.control = control
-        name = label if required else f"{label} (optional)"
-        self.label = text_label(name, "label")
+        self.label = text_label(label, "label")
         self.label.setBuddy(control)
-        control.setAccessibleName(name)
+        control.setAccessibleName(label if required else f"{label} (optional)")
+        self.title = QHBoxLayout()
+        self.title.setSpacing(5)
+        self.title.addWidget(self.label)
+        if not required:
+            self.title.addWidget(text_label("(optional)", "muted"))
+            self.title.addStretch()
+            self.label.setWordWrap(False)
         self.hint = text_label(hint, "muted")
         if not hint:  # never show(): it would open as a window of its own here
             self.hint.hide()
@@ -57,16 +63,25 @@ class Field(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
-        for widget in (self.label, control, self.hint, self.error):
+        layout.addLayout(self.title)
+        for widget in (control, self.hint, self.error):
             layout.addWidget(widget)
         layout.addStretch()
 
     def show_error(self, text: str) -> None:
         self.error.show_text("field", text)
+        self.set_border(True)
         self.control.setAccessibleDescription(text)  # for screen readers
+
+    def set_border(self, wrong: bool) -> None:
+        """Give the input a red border, or the normal one."""
+        self.control.setProperty("wrong", wrong)
+        self.control.style().unpolish(self.control)  # read the style sheet again
+        self.control.style().polish(self.control)
 
     def clear_error(self) -> None:
         self.error.clear_text()
+        self.set_border(False)
         self.control.setAccessibleDescription(self.hint.text())
 
 
@@ -89,21 +104,23 @@ class DateField(Field):
 
 
 class RadioChoice(QWidget):
-    """A few options that are all visible. One is always selected."""
+    """A few options next to each other. One is always selected."""
+    changed = Signal()
 
     def __init__(self, options: dict[str, str], selected: str):
         """options is {value: text}."""
         super().__init__()
         self.group = QButtonGroup(self)
         self.buttons = {}
-        layout = QVBoxLayout(self)
+        layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
+        layout.setSpacing(10)
         for value, text in options.items():
             self.buttons[value] = QRadioButton(text)
             self.group.addButton(self.buttons[value])
-            layout.addWidget(self.buttons[value])
+            layout.addWidget(self.buttons[value], 1)
         self.buttons[selected].setChecked(True)
+        self.group.buttonToggled.connect(lambda _button, _checked: self.changed.emit())
         self.setFocusProxy(self.buttons[selected])
 
     def select_value(self, value: str) -> None:
