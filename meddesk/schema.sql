@@ -112,3 +112,59 @@ CREATE TABLE IF NOT EXISTS fhir_link (
 -- Indexes make the two most common lookups fast.
 CREATE INDEX IF NOT EXISTS appointment_by_patient ON appointment (patient_id);
 CREATE INDEX IF NOT EXISTS appointment_by_doctor ON appointment (doctor_id, start_at);
+
+-- People who can log in. A doctor account belongs to one doctor, and a patient
+-- account to one patient. The other roles belong to neither.
+CREATE TABLE IF NOT EXISTS user (
+    user_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    username      TEXT NOT NULL UNIQUE COLLATE NOCASE,  -- Rita and rita are the same
+    full_name     TEXT NOT NULL,
+    role          TEXT NOT NULL CHECK (role IN ('reception', 'doctor', 'patient', 'admin')),
+    password_hash TEXT NOT NULL,  -- salted scrypt hash, never the password
+    active        INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    doctor_id     INTEGER UNIQUE REFERENCES doctor (doctor_id),
+    patient_id    INTEGER UNIQUE REFERENCES patient (patient_id),
+    CHECK ((role = 'doctor') = (doctor_id IS NOT NULL)),
+    CHECK ((role = 'patient') = (patient_id IS NOT NULL))
+);
+
+-- Wrong passwords per username, to slow down guessing. Also for names that do
+-- not exist, so that the waiting time does not reveal which names do.
+CREATE TABLE IF NOT EXISTS failed_login (
+    username  TEXT NOT NULL COLLATE NOCASE,
+    failed_at REAL NOT NULL  -- seconds since 1970
+);
+
+-- Who did what, and when. patient_id has no foreign key on purpose: a refused
+-- attempt to open a number that does not exist must be recorded too.
+CREATE TABLE IF NOT EXISTS audit_log (
+    entry_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    at         TEXT NOT NULL,  -- local time with its UTC offset
+    user_id    INTEGER REFERENCES user (user_id),  -- empty for a command or an unknown name
+    username   TEXT NOT NULL,
+    action     TEXT NOT NULL,
+    patient_id INTEGER,
+    detail     TEXT
+);
+
+-- What a doctor wrote about a patient.
+CREATE TABLE IF NOT EXISTS clinical_note (
+    note_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    patient_id INTEGER NOT NULL REFERENCES patient (patient_id),
+    doctor_id  INTEGER NOT NULL REFERENCES doctor (doctor_id),
+    written_at TEXT NOT NULL,
+    text       TEXT NOT NULL CHECK (trim(text, char(32, 9, 10, 13)) <> '')
+);
+
+-- The audit log and the notes can only grow. A correction is a new note.
+CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'the audit log cannot be changed'); END;
+CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'the audit log cannot be changed'); END;
+CREATE TRIGGER IF NOT EXISTS clinical_note_no_update BEFORE UPDATE ON clinical_note
+BEGIN SELECT RAISE(ABORT, 'a clinical note cannot be changed'); END;
+CREATE TRIGGER IF NOT EXISTS clinical_note_no_delete BEFORE DELETE ON clinical_note
+BEGIN SELECT RAISE(ABORT, 'a clinical note cannot be changed'); END;
+
+CREATE INDEX IF NOT EXISTS audit_log_by_patient ON audit_log (patient_id);
+CREATE INDEX IF NOT EXISTS clinical_note_by_patient ON clinical_note (patient_id);

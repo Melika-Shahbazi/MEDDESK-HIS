@@ -3,7 +3,11 @@ from contextlib import closing
 
 import pytest
 
+from meddesk import users
+from meddesk.access import COMMAND_LINE, end_session, start_session
 from meddesk.database import connect, create_tables
+from meddesk.demo_data import load_demo_data
+from meddesk.demo_users import create_demo_users
 from tests.fake_fhir_server import FakeFhirServer
 
 
@@ -12,6 +16,25 @@ def temporary_data_folder(tmp_path, monkeypatch):
     """Give every test its own empty data folder, never the real one."""
     monkeypatch.setenv("MEDDESK_DATA", str(tmp_path))
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def session(monkeypatch):
+    """Every test starts with the rights of the command line, and fast hashes.
+
+    Tests about roles log in as someone else.
+    """
+    monkeypatch.setattr(users, "SCRYPT_N", 2 ** 4)
+    start_session(COMMAND_LINE)
+    yield
+    end_session()
+
+
+@pytest.fixture
+def people():
+    """Demo data with one account per role. Returns {username: password}."""
+    load_demo_data()
+    return create_demo_users()
 
 
 @pytest.fixture
