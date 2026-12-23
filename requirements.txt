@@ -3,5 +3,7 @@ PySide6==6.12.1          # desktop interface (Qt)
 reportlab==5.2.0         # PDF export
 jsonschema==4.26.0       # FHIR validation with the official R4 schema
 fhir.resources==8.4.0    # second FHIR check in the tests (R4B)
+rdflib==7.6.0            # metadata record (RDF)
+pyshacl==0.40.2          # metadata check in the tests
 pytest==9.2.0            # tests
 tzdata; sys_platform == "win32"  # time zone data, which Windows does not ship
