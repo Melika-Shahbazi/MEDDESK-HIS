@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# System files
+.DS_Store
+
+# Local data: databases, JSON exports and generated files never go in the repo
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Medical files (scans and messages) and documents
+*.dcm
+*.hl7
+*.pdf

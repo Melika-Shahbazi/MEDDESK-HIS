@@ -1,0 +1,6 @@
+# Tested with Python 3.13
+PySide6==6.12.1          # desktop interface (Qt)
+reportlab==5.2.0         # PDF export
+fhir.resources==8.4.0    # FHIR validation (includes R4B, not plain R4)
+pytest==9.2.0            # tests
+tzdata; sys_platform == "win32"  # time zone data, which Windows does not ship
