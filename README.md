@@ -88,9 +88,10 @@ See [docs/database.md](docs/database.md) for the tables and the reasons behind t
 
 - No login, roles or automatic lock yet, and no screens yet to register a patient
   or book an appointment.
-- The metadata record passes the official mandatory-property rules (SHACL shapes)
-  of HealthDCAT-AP Release 9, a draft, after a correction to one broken rule in
-  that file. The code lists were not checked. **Compliance is not claimed.**
+- The metadata record has all the mandatory fields of HealthDCAT-AP Release 9 (a
+  draft), checked with the official rules after correcting one broken rule in
+  them. I did not check that every code in it, such as the health category,
+  exists in the official EU lists. **Compliance is not claimed.**
 - The schema check covers structure and codes, not every FHIR rule.
 - The privacy risk check looks at two columns only.
 - Not tested with a screen reader, or on Windows and Linux.
