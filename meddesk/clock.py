@@ -29,3 +29,19 @@ def clinic_period(day: date, start: time, minutes: int) -> tuple[str, str]:
     end = begin.astimezone(timezone.utc) + timedelta(minutes=minutes)
     end = end.astimezone(CLINIC_TIME_ZONE)
     return begin.isoformat(timespec="seconds"), end.isoformat(timespec="seconds")
+
+
+# Fixed names: strftime("%b") would change with the computer's language.
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def display_date(day: date) -> str:
+    """Return a date that nobody can misread, such as "05 Apr 1990"."""
+    return f"{day.day:02} {MONTHS[day.month - 1]} {day.year}"
+
+
+def age_on(birth_date: date, day: date) -> int:
+    """Return the age in full years on a given day."""
+    birthday_still_to_come = (day.month, day.day) < (birth_date.month, birth_date.day)
+    return day.year - birth_date.year - birthday_still_to_come  # True counts as 1
