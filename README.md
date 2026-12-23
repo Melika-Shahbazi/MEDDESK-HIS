@@ -12,12 +12,17 @@ data standards: FHIR R4, data reuse and safe patient identification.
 
 - **Patient list** with search, details and appointments. A "wristband" at the
   top always shows who is open: name, birth date, age, ID and allergies.
+- **Registration and booking**, with each error next to its field. A doctor cannot
+  be booked twice at the same time. Cancelled appointments stay in the record.
+- **PDF summary** with the patient and the allergies on every page.
 - **FHIR R4 client**: search patients on a FHIR server, import one, or send an
   invented one. Problems are explained in plain English.
 - **FHIR export** of patients, allergies and appointments, checked against the
   official R4 schema before anything is written.
 - **Data reuse export**: a pseudonymized dataset with a data dictionary, a
   privacy risk check and a metadata record.
+
+![Booking window: the doctor is already busy at that time](docs/images/booking.png)
 
 ![Search on a public FHIR test server](docs/images/fhir-search.png)
 
@@ -62,6 +67,7 @@ flowchart TD
     T --> C["HTTP client<br>fhir_client.py"]
     C <--> S[("FHIR R4 server")]
     P --> DB[("SQLite database<br>schema.sql")]
+    P --> PDF["PDF summary<br>pdf_export.py"]
     P --> F["FHIR export<br>fhir_export.py"]
     F --> V["Official R4 schema check<br>fhir_validation.py"]
     C --> V
@@ -86,8 +92,8 @@ See [docs/database.md](docs/database.md) for the tables and the reasons behind t
 
 ## Limits
 
-- No login, roles or automatic lock yet, and no screens yet to register a patient
-  or book an appointment.
+- No login, roles or automatic lock yet: everyone who opens the app sees everything.
+- A saved patient cannot be edited yet.
 - The metadata record has all the mandatory fields of HealthDCAT-AP Release 9 (a
   draft), checked with the official rules after correcting one broken rule in
   them. I did not check that every code in it, such as the health category,
@@ -96,7 +102,7 @@ See [docs/database.md](docs/database.md) for the tables and the reasons behind t
 - The privacy risk check looks at two columns only.
 - Not tested with a screen reader, or on Windows and Linux.
 
-**Next:** registration and booking screens, login by role, a DICOM viewer linked
+**Next:** login by role, a DICOM viewer linked
 to the patient, and HL7 v2 messages.
 
 ## Credits
@@ -105,10 +111,9 @@ MedDesk started as a group project for the course INFO-H400 at the Université
 libre de Bruxelles (ULB), by **Melika Shahbazi**, **Cauviya Sri Kirubanandan**,
 **Daniel Alejandro** and **Emmanuel Sindayigaya**.
 
-- **The team's version** is the first commit, unchanged
-  ([original repository](https://github.com/Alejandro-Dl/FHIR-App)). Its files
-  (`main.py`, `app.py`, `database.py`, `storage.py`, `FHIR.sql`, `views/`) stay
-  here until new screens replace them.
+- **The team's version**, made with tkinter, is the
+  [first commit](https://github.com/Melika-Shahbazi/MEDDESK-HIS/tree/9a4329b),
+  unchanged ([original repository](https://github.com/Alejandro-Dl/FHIR-App)).
 - **Everything after it** (`meddesk/`, `tests/`, `docs/`) is Melika Shahbazi's
   extension.
 
