@@ -8,6 +8,7 @@ defined in `meddesk/schema.sql`.
 doctor 1 ---- n patient          (the patient's usual doctor, optional)
 doctor 1 ---- n appointment
 patient 1 --- n appointment
+patient 1 --- n fhir_link        (the same patient on a FHIR server)
 ```
 
 | Choice | Reason |
