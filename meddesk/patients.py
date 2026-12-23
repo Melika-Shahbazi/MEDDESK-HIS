@@ -1,4 +1,5 @@
 """Save and read patients."""
+import unicodedata
 from contextlib import closing
 from datetime import date
 from difflib import SequenceMatcher
@@ -252,24 +253,57 @@ def search_patients(text: str = "") -> list[dict]:
             or wanted == str(row["patient_id"])]
 
 
-def look_alikes(patients: list[dict]) -> set[int]:
-    """Return the numbers of patients whose name is easy to confuse with another.
+SOUNDS = {letter: digit for digit, letters in enumerate(
+    ("bfpv", "cgjkqsxz", "dt", "l", "mn", "r"), start=1) for letter in letters}
 
-    Rule: one of the two names is the same, and the other is nearly the same,
-    such as Alma Demobirch and Alma Demobirk. The birth date does not matter.
+
+def sound(name: str) -> str:
+    """Return the Soundex code of a name: names that sound alike share a code.
+
+    Smith and Smyth both give S530. It is the first letter, then a digit for
+    each group of consonants, up to four signs. Accents are ignored.
     """
-    def simple(name: str) -> str:
+    plain = unicodedata.normalize("NFD", name.casefold())
+    letters = [letter for letter in plain if "a" <= letter <= "z"]
+    if not letters:  # another alphabet: compare the name itself
         return name.strip().casefold()
+    code, previous = letters[0].upper(), SOUNDS.get(letters[0])
+    for letter in letters[1:]:
+        digit = SOUNDS.get(letter)
+        if digit and digit != previous:
+            code += str(digit)
+        if letter not in "hw":  # h and w do not separate two equal sounds
+            previous = digit
+    return code[:4].ljust(4, "0")
 
+
+def names_alike(one: str, two: str) -> bool:
+    """Return True if two names are the same, nearly the same, or sound alike."""
+    one, two = one.strip().casefold(), two.strip().casefold()
+    # ratio() is 1.0 for equal names and 0.0 for names with nothing in common
+    return sound(one) == sound(two) or SequenceMatcher(None, one, two).ratio() >= 0.8
+
+
+def look_alike(one: dict, two: dict) -> bool:
+    """Return True if two people are easy to confuse: both names are alike.
+
+    The birth date does not matter: Alma Demobirch and Alma Demobirk are easy
+    to confuse at any age.
+    """
+    return (names_alike(one["first_name"], two["first_name"])
+            and names_alike(one["last_name"], two["last_name"]))
+
+
+def look_alikes(patients: list[dict]) -> set[int]:
+    """Return the numbers of patients whose name is easy to confuse with another."""
     found = set()
-    for same, other in (("first_name", "last_name"), ("last_name", "first_name")):
-        groups = {}  # only people who share a name are compared, so it stays fast
+    for field in ("first_name", "last_name"):
+        groups = {}  # comparing only people who share a sound keeps it fast
         for patient in patients:
-            groups.setdefault(simple(patient[same]), []).append(patient)
+            groups.setdefault(sound(patient[field]), []).append(patient)
         for group in groups.values():
             for one, two in combinations(group, 2):
-                likeness = SequenceMatcher(None, simple(one[other]), simple(two[other])).ratio()
-                if likeness >= 0.8:  # 1.0 is equal
+                if look_alike(one, two):
                     found |= {one["patient_id"], two["patient_id"]}
     return found
 
