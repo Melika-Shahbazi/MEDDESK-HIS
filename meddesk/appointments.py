@@ -14,6 +14,7 @@ STATUSES = {
     "noshow": "Did not come",
 }
 PRIORITIES = {"routine": "Routine", "urgent": "Urgent", "emergency": "Emergency"}
+APPOINTMENT_TYPES = ("Consultation", "Follow-up", "Emergency", "Routine Check")
 
 
 def add_appointment(patient_id: int, doctor_id: int, day: date, start: time,
@@ -25,8 +26,8 @@ def add_appointment(patient_id: int, doctor_id: int, day: date, start: time,
     """
     if minutes <= 0:
         raise ValueError("The appointment must last at least 1 minute.")
-    if not appointment_type.strip():
-        raise ValueError("Choose the type of appointment.")
+    if appointment_type not in APPOINTMENT_TYPES:
+        raise ValueError(f"Choose the type of appointment: {', '.join(APPOINTMENT_TYPES)}.")
     if status not in STATUSES:
         raise ValueError(f"Choose a status: {', '.join(STATUSES.values())}.")
     if priority not in PRIORITIES:
@@ -50,7 +51,7 @@ def add_appointment(patient_id: int, doctor_id: int, day: date, start: time,
                 start_at, end_at, reason, notes
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (patient_id, doctor_id, status, priority, appointment_type.strip(),
+            (patient_id, doctor_id, status, priority, appointment_type,
              start_at, end_at, reason.strip() or None, notes.strip() or None))
         return cursor.lastrowid
 
