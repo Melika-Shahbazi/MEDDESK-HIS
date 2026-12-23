@@ -45,7 +45,7 @@ def answers(monkeypatch):
     """Answer the confirmation windows. Returns the texts that were shown."""
     shown = []
 
-    def reply(_parent, _title, text, _action, keep="Cancel"):
+    def reply(_parent, _title, text, _action, keep="Cancel", danger=False):
         shown.append(text)
         return reply.agree
 
@@ -129,6 +129,7 @@ def test_similar_names_are_marked(window):
 @pytest.mark.parametrize("one, two, alike", [
     (("Ann", "Smith"), ("ann", "Smith "), True), (("Ann", "Smith"), ("Ann", "Smyth"), True),
     (("Anna", "Smith"), ("Bella", "Smith"), False), (("Marie", "Dubois"), ("Maria", "Dubois"), True),
+    (("John", "Smith"), ("Jon", "Smyth"), True), (("Zoé", "Demo"), ("Zoe", "Demo"), True),
     (("Ann", "Smith"), ("Ann", "Jones"), False), (("Ann", "Smith"), ("Bob", "Smith"), False),
 ])
 def test_rule_for_similar_names(one, two, alike):

@@ -30,7 +30,8 @@ def list_notes(patient_id: int) -> list[dict]:
     with closing(connect()) as connection:
         return [dict(row) for row in connection.execute(
             """
-            SELECT clinical_note.*, doctor.first_name || ' ' || doctor.last_name AS doctor_name
+            SELECT clinical_note.*, doctor.first_name || ' ' || doctor.last_name AS doctor_name,
+                   doctor.department
             FROM clinical_note JOIN doctor USING (doctor_id)
             WHERE patient_id = ? ORDER BY note_id DESC
             """, (patient_id,))]

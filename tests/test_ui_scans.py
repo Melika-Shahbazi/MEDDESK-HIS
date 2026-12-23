@@ -64,7 +64,7 @@ def test_scans_tab_opens_the_viewer(page, monkeypatch):
     for row in range(page.list.count()):
         if page.list.item(row).data(Qt.ItemDataRole.UserRole) == 4:
             page.list.setCurrentRow(row)
-    page.tabs.setCurrentWidget(page.scans_tab)
+    page.tabs.open(page.scans_tab)
     QApplication.processEvents()
     buttons = [b for b in page.scans_tab.findChildren(QPushButton) if b.isVisible()]
     assert [b.accessibleName() for b in buttons] == ["Open CT head (phantom) of 14 Dec 2026"]

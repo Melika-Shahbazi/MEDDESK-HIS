@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QStack
                                QVBoxLayout, QWidget)
 
 from meddesk.access import current_user
+from meddesk.doctors import own_department
 from meddesk.ui.audit_page import AuditPage
 from meddesk.ui.fhir_page import FhirPage
 from meddesk.ui.hl7_page import Hl7Page
@@ -60,7 +61,8 @@ class Workspace(QWidget):
         person = QVBoxLayout()
         person.setSpacing(0)
         person.addStretch()
-        for text, role in ((user["full_name"], "strong"), (ROLES[user["role"]], "muted")):
+        role_name = ", ".join(part for part in (ROLES[user["role"]], own_department()) if part)
+        for text, role in ((user["full_name"], "strong"), (role_name, "muted")):
             label = text_label(text, role)
             label.setWordWrap(False)
             person.addWidget(label)
@@ -107,7 +109,7 @@ class Workspace(QWidget):
                     ("FHIR server", "fhir_server", self.fhir_page),
                     ("HL7", "message", self.hl7_page)]
         if role == "doctor":
-            self.patients_page = PatientsPage("Doctor", "My patients")
+            self.patients_page = PatientsPage(own_department() or "Doctor", "My patients")
             return [("My patients", "patients", self.patients_page)]
         if role == "patient":
             return [("My appointments", "calendar", MyAppointmentsPage())]

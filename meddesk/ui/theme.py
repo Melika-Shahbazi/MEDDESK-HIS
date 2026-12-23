@@ -30,6 +30,12 @@ DEPARTMENTS = {  # name -> (color, icon)
     "Cardiology": ("#98A77C", "cardiology"),
 }
 OTHER_DEPARTMENT = ("#CFE1B9", "person")
+IMAGE_FOLDER = Path(__file__).with_name("images")
+DEPARTMENT_IMAGES = {
+    "General Practice": "general_practice_stethoscope.png",
+    "Orthopedics": "orthopedics_runner.png",
+    "Cardiology": "cardiology_heart.png",
+}
 
 # kind -> (text color, background, border, icon), as names in `colors`. Never
 # color alone: always an icon and words too. Red is for allergies and errors only.
@@ -170,6 +176,31 @@ QToolButton[role="action"]:disabled {{ color: {c['muted']}; }}
 #side {{ background: {c['button']}; }}
 #side QLabel {{ color: white; }}
 
+QFrame[role="pills"] {{ background: {c['card']}; border-radius: 28px; }}
+QFrame[role="card"] QFrame[role="pills"] {{ background: {c['hover']}; }}
+QFrame[role="pills"] QPushButton, QFrame[role="card"] QFrame[role="pills"] QPushButton {{
+    min-height: 48px; max-height: 48px; padding: 0 20px; border-radius: 24px;
+    background: transparent; font-weight: 500;
+}}
+QFrame[role="pills"] QPushButton:hover {{ background: {c['hover']}; }}
+QFrame[role="pills"] QPushButton:checked,
+QFrame[role="card"] QFrame[role="pills"] QPushButton:checked {{
+    background: {c['field']}; font-weight: 600;
+}}
+QFrame[role="pills"] QPushButton:focus {{
+    min-height: 42px; max-height: 42px; padding: 0 17px;
+}}
+
+#question {{ background: {c['ink']}; border-radius: 28px; }}
+#question QLabel {{ color: {c['bg']}; }}
+#question QPushButton[role="danger"] {{
+    background: {c['red']}; color: white; border: none; min-height: 52px; max-height: 52px;
+    padding: 0 26px;
+}}
+#question QPushButton:focus {{
+    border: 3px solid {c['border']}; min-height: 46px; max-height: 46px; padding: 0 23px;
+}}
+
 QSlider {{ min-height: 44px; border: 3px solid transparent; border-radius: 16px; }}
 QSlider:focus {{ border: 3px solid {c['focus']}; }}
 QSlider::groove:horizontal {{ height: 6px; background: {c['border']}; border-radius: 3px; }}
@@ -177,15 +208,6 @@ QSlider::sub-page:horizontal {{ background: {c['button']}; border-radius: 3px; }
 QSlider::handle:horizontal {{
     width: 24px; height: 24px; margin: -9px 0; border-radius: 12px; background: {c['button']};
 }}
-
-QTabWidget::pane {{ border: none; }}
-QTabBar::tab {{
-    height: 48px; padding: 0 19px; margin: 0 4px 0 0; font-weight: 500;
-    background: {c['card']}; border: 3px solid {c['card']}; border-radius: 27px;
-}}
-QTabBar::tab:hover {{ background: {c['hover']}; border-color: {c['hover']}; }}
-QTabBar::tab:selected {{ background: {c['field']}; border-color: {c['card']}; font-weight: 600; }}
-QTabBar::tab:selected:focus {{ border-color: {c['focus']}; }}
 
 QScrollArea {{ border: none; background: transparent; }}
 QScrollArea > QWidget > QWidget {{ background: transparent; }}

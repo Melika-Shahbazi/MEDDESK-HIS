@@ -2,11 +2,11 @@
 from datetime import date
 from html import escape
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-                               QMessageBox, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate,
-                               QVBoxLayout)
+from PySide6.QtWidgets import (QButtonGroup, QDialog, QFrame, QHBoxLayout, QLabel, QListWidget,
+                               QListWidgetItem, QPushButton, QSizePolicy, QStackedWidget, QStyle,
+                               QStyledItemDelegate, QVBoxLayout, QWidget)
 
 from meddesk.clock import age_on, clinic_today, display_date
 from meddesk.patients import allergy_summary
@@ -345,22 +345,112 @@ class Wristband(QFrame):
         self.allergies.show_patient(patient)
 
 
-def confirm(parent, title: str, text: str, action: str, keep: str = "Cancel") -> bool:
+class PillChoice(QFrame):
+    """A few options in one rounded bar. The chosen one is highlighted.
+
+    The arrow keys change the choice. With selected=None nothing is chosen yet.
+    """
+    changed = Signal()
+
+    def __init__(self, options: dict, selected=None, name: str = ""):
+        """options is {value: text}. name is what a screen reader says."""
+        super().__init__()
+        self.setProperty("role", "pills")
+        self.setAccessibleName(name)
+        self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        self.group = QButtonGroup(self)  # only one can be checked at a time
+        self.buttons = {}
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setSpacing(4)
+        for value, text in options.items():
+            item = button(text, self.changed.emit)
+            item.setCheckable(True)
+            self.buttons[value] = item
+            self.group.addButton(item)
+            layout.addWidget(item)
+        self.setFocusProxy(next(iter(self.buttons.values())))
+        self.select_value(selected)
+
+    def value(self):
+        """Return the chosen value, or None."""
+        return next((value for value, item in self.buttons.items() if item.isChecked()), None)
+
+    def select_value(self, value) -> None:
+        self.group.setExclusive(False)  # otherwise Qt refuses to uncheck the last one
+        for key, item in self.buttons.items():
+            item.setChecked(key == value)
+        self.group.setExclusive(True)
+
+
+class PillTabs(QWidget):
+    """Pages with a rounded bar above them, one page visible at a time."""
+
+    def __init__(self, name: str, tabs: list[tuple[str, QWidget]]):
+        super().__init__()
+        self.pages = QStackedWidget()
+        self.pills = PillChoice({position: text for position, (text, _page) in enumerate(tabs)},
+                                0, name)
+        for _text, page in tabs:
+            self.pages.addWidget(page)
+        self.pills.changed.connect(lambda: self.pages.setCurrentIndex(self.pills.value()))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(14)
+        layout.addWidget(self.pills)
+        layout.addWidget(self.pages, 1)
+
+    def set_text(self, page: QWidget, text: str) -> None:
+        self.pills.buttons[self.pages.indexOf(page)].setText(text)
+
+    def open(self, page: QWidget) -> None:
+        self.pages.setCurrentWidget(page)
+        self.pills.select_value(self.pages.indexOf(page))
+
+
+class Question(QDialog):
+    """A dark panel that asks before an important step."""
+
+    def __init__(self, parent, title: str, text: str, action: str, keep: str, danger: bool):
+        super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)  # for the round corners
+        self.setWindowTitle(title)  # a screen reader says it
+        panel = QFrame(objectName="question")
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setSpacing(12)
+        question, _, details = text.partition("\n\n")
+        self.labels = [text_label(question, "strong")]
+        if details:
+            self.labels.append(text_label(details))
+        for label in self.labels:
+            label.setFixedWidth(560)
+            layout.addWidget(label)
+        self.keep = button(keep, self.reject)
+        self.agree = button(action, self.accept, primary=not danger, danger=danger)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 8, 0, 0)
+        row.setSpacing(12)
+        row.addStretch()
+        row.addWidget(self.keep)
+        row.addWidget(self.agree)
+        layout.addLayout(row)
+        outside = QVBoxLayout(self)
+        outside.setContentsMargins(0, 0, 0, 0)
+        outside.addWidget(panel)
+        self.keep.setDefault(True)
+        self.keep.setFocus()
+
+
+def confirm(parent, title: str, text: str, action: str, keep: str = "Cancel",
+            danger: bool = False) -> bool:
     """Ask before an important step. Return True if the user agrees.
 
     keep is the text of the button that changes nothing. It is the default, so
     pressing Enter by accident does nothing. If the page is hidden, for example
     because the screen is locked, nothing is asked and the answer is no.
+    danger makes the other button red, for a step that blocks somebody.
     """
     if not parent.isVisible():
         return False
-    box = QMessageBox(parent)
-    box.setWindowTitle(title)
-    box.setTextFormat(Qt.TextFormat.PlainText)
-    box.setText(text)
-    agree = box.addButton(action, QMessageBox.ButtonRole.AcceptRole)
-    cancel = box.addButton(keep, QMessageBox.ButtonRole.RejectRole)
-    box.setDefaultButton(cancel)
-    box.setEscapeButton(cancel)
-    box.exec()
-    return box.clickedButton() is agree
+    return Question(parent, title, text, action, keep, danger).exec() == QDialog.DialogCode.Accepted

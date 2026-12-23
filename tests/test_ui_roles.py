@@ -258,7 +258,7 @@ def test_keyboard_focus_is_visible_and_goes_where_the_work_starts(app, people, u
         app.lock_page.submit()
         workspace.patients_page.list.setCurrentRow(0)
         page = workspace.patients_page
-        tabs = page.tabs.tabBar() if page.tabs else page.edit_button
+        tabs = page.tabs.pills.buttons[0] if page.tabs else page.edit_button
         tabs.setFocus()
         QApplication.processEvents()
         assert tabs.hasFocus()

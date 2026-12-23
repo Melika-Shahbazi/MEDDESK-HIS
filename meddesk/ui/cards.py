@@ -2,14 +2,15 @@
 from datetime import datetime
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QSizePolicy, QToolButton, QVBoxLayout,
                                QWidget)
 
 from meddesk.appointments import STATUSES
-from meddesk.clock import short_day
+from meddesk.clock import display_time, short_day
 from meddesk.ui.icons import circle, draw_icon
-from meddesk.ui.theme import DARK_TEXT, DEPARTMENTS, OTHER_DEPARTMENT, colors
+from meddesk.ui.theme import (DARK_TEXT, DEPARTMENT_IMAGES, DEPARTMENTS, IMAGE_FOLDER,
+                              OTHER_DEPARTMENT, colors)
 from meddesk.ui.widgets import text_label
 
 # The icon in the corner of an appointment. The status is also written in words.
@@ -108,7 +109,8 @@ class CutCard(QWidget):
         painter.end()
 
 
-def appointment_card(appointment: dict, extra: QWidget | None = None) -> CutCard:
+def appointment_card(appointment: dict, extra: QWidget | None = None,
+                     date_size: int = 25) -> CutCard:
     """Create the card of one appointment. extra is a button at the top right."""
     color, picture = DEPARTMENTS.get(appointment["department"], OTHER_DEPARTMENT)
     start = datetime.fromisoformat(appointment["start_at"])
@@ -129,7 +131,7 @@ def appointment_card(appointment: dict, extra: QWidget | None = None) -> CutCard
         top.addWidget(extra, 0, Qt.AlignmentFlag.AlignTop)
 
     when = text_label(f"{short_day(start.date())}\nat {start:%H:%M}")
-    when.setStyleSheet(f"color: {DARK_TEXT}; font-size: 25px; font-weight: 600;")
+    when.setStyleSheet(f"color: {DARK_TEXT}; font-size: {date_size}px; font-weight: 600;")
     layout = QVBoxLayout(frame)
     layout.setContentsMargins(22, 15, 22, 16)
     layout.setSpacing(4)
@@ -145,3 +147,70 @@ def appointment_card(appointment: dict, extra: QWidget | None = None) -> CutCard
         size = 17 if label is doctor.itemAt(0).widget() else 15
         label.setStyleSheet(f"color: {DARK_TEXT}; font-size: {size}px;")
     return frame
+
+
+def note_card(note: dict) -> QFrame:
+    """Create the card of one clinical note, in the color of the department."""
+    color, _picture = DEPARTMENTS.get(note["department"], OTHER_DEPARTMENT)
+    frame = QFrame(objectName="note")
+    frame.setStyleSheet(f"#note {{ background: {color}; border-radius: 26px; }}"
+                        f" QLabel {{ color: {DARK_TEXT}; font-weight: 500; }}")
+    frame.setMinimumHeight(56)
+    signed = text_label(f"{display_time(note['written_at'])}, {note['doctor_name']}")
+    signed.setStyleSheet("font-size: 15px;")
+    text = text_label(note["text"])
+    text.setStyleSheet("font-size: 19px;")
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(24, 14, 24, 16)
+    layout.setSpacing(4)
+    layout.addWidget(signed)
+    layout.addWidget(text)
+    return frame
+
+
+def draw_image(painter: QPainter, image: QPixmap, area: QRectF) -> None:
+    """Draw a large picture small, and still sharp on a Retina screen."""
+    ratio = painter.device().devicePixelRatioF()
+    small = image.scaled(round(area.width() * ratio), round(area.height() * ratio),
+                         Qt.AspectRatioMode.KeepAspectRatio,
+                         Qt.TransformationMode.SmoothTransformation)
+    small.setDevicePixelRatio(ratio)
+    size = small.deviceIndependentSize()
+    painter.drawPixmap(QRectF(area.center().x() - size.width() / 2,
+                              area.center().y() - size.height() / 2,
+                              size.width(), size.height()), small, QRectF(small.rect()))
+
+
+class DepartmentPicture(QWidget):
+    """The picture of a department in two pale circles. Only decoration.
+
+    A department without a picture shows its icon.
+    """
+
+    def __init__(self, department: str):
+        super().__init__()
+        self.icon = DEPARTMENTS.get(department, OTHER_DEPARTMENT)[1]
+        file = DEPARTMENT_IMAGES.get(department)
+        self.image = QPixmap(str(IMAGE_FOLDER / file)) if file else None
+        self.setMinimumWidth(200)
+
+    def paintEvent(self, _event) -> None:
+        size = min(364, self.width(), self.height() / 1.22)  # the picture is taller
+        middle = QRectF(self.rect()).center()
+
+        def square(part: float) -> QRectF:
+            """Return a square in the middle, as a part of the full size."""
+            side = size * part
+            return QRectF(middle.x() - side / 2, middle.y() - side / 2, side, side)
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        for part, name in ((1, "card"), (0.84, "hover")):
+            painter.setBrush(QColor(colors[name]))
+            painter.drawEllipse(square(part))
+        if self.image:
+            draw_image(painter, self.image, square(1.22))
+        else:
+            draw_icon(painter, self.icon, colors["ink"], square(0.4))
+        painter.end()
