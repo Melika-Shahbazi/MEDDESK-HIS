@@ -1,37 +1,45 @@
 """Draw the icons in the color that is needed. The files are in icons/."""
-from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
-from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QPushButton
 
-from meddesk.ui.theme import ICON_FOLDER, MUTED_INK
+from meddesk.ui.theme import ICON_FOLDER
 
-SIZE = 20
 SHARPNESS = 2  # pixels per point, so icons stay sharp on a Retina screen
 
 
-def pixmap(name: str, color: str, space: int = 0) -> QPixmap:
-    """Return the icon as a picture. "currentColor" in the file is the color.
-
-    space is the empty room on its right side.
-    """
-    svg = (ICON_FOLDER / f"{name}.svg").read_text(encoding="utf-8")
-    picture = QPixmap((SIZE + space) * SHARPNESS, SIZE * SHARPNESS)
+def empty_picture(width: int, height: int) -> QPixmap:
+    picture = QPixmap(width * SHARPNESS, height * SHARPNESS)
     picture.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(picture)
-    QSvgRenderer(QByteArray(svg.replace("currentColor", color).encode())).render(
-        painter, QRectF(0, 0, SIZE * SHARPNESS, SIZE * SHARPNESS))
-    painter.end()
     picture.setDevicePixelRatio(SHARPNESS)
     return picture
 
 
-def set_icon(button: QPushButton, name: str, color: str, checked_color: str = "") -> None:
-    """Give a button an icon, with another color when it is checked."""
-    space = 6  # Qt puts the text too close to the icon
-    result = QIcon(pixmap(name, color, space))
-    result.addPixmap(pixmap(name, checked_color or color, space),
-                     QIcon.Mode.Normal, QIcon.State.On)
-    result.addPixmap(pixmap(name, MUTED_INK, space), QIcon.Mode.Disabled)
-    button.setIcon(result)
-    button.setIconSize(QSize(SIZE + space, SIZE))
+def draw_icon(painter: QPainter, name: str, color: str, area: QRectF) -> None:
+    """Draw an icon. "currentColor" in the file becomes the color."""
+    svg = (ICON_FOLDER / f"{name}.svg").read_text(encoding="utf-8")
+    QSvgRenderer(QByteArray(svg.replace("currentColor", color).encode())).render(painter, area)
+
+
+def pixmap(name: str, color: str, size: int = 20, space: int = 0) -> QPixmap:
+    """Return the icon as a picture, with some empty space on its right side."""
+    picture = empty_picture(size + space, size)
+    painter = QPainter(picture)
+    draw_icon(painter, name, color, QRectF(0, 0, size, size))
+    painter.end()
+    return picture
+
+
+def circle(name: str, color: str, background: str, size: int, icon: int,
+           outline: str = "") -> QPixmap:
+    """Return the icon in the middle of a circle, filled or only outlined."""
+    picture = empty_picture(size, size)
+    painter = QPainter(picture)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(QColor(outline) if outline else Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(background) if background else Qt.BrushStyle.NoBrush)
+    painter.drawEllipse(QRectF(1, 1, size - 2, size - 2) if outline else QRectF(0, 0, size, size))
+    edge = (size - icon) / 2
+    draw_icon(painter, name, color, QRectF(edge, edge, icon, icon))
+    painter.end()
+    return picture

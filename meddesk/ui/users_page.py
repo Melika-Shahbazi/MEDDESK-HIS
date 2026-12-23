@@ -21,7 +21,7 @@ def data_table(name: str, headings: list[str], stretch: list[int]) -> QTableWidg
     table.setTabKeyNavigation(False)  # Tab leaves the table, arrows move inside
     table.setShowGrid(False)
     table.verticalHeader().hide()
-    table.verticalHeader().setDefaultSectionSize(60)
+    table.verticalHeader().setDefaultSectionSize(76)
     header = table.horizontalHeader()
     header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
     header.setHighlightSections(False)
@@ -68,7 +68,7 @@ class AddUserDialog(QDialog):
         buttons.addWidget(button("Cancel", self.reject))
         buttons.addStretch()
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(14)
         layout.addWidget(text_label("Add a user", "title"))
         layout.addWidget(self.message)
@@ -121,7 +121,7 @@ class UsersPage(QWidget):
             self.table.setColumnWidth(column, width)
         top = QHBoxLayout()
         top.addWidget(text_label("Users", "title"), 1)
-        top.addWidget(button("Add user", self.add, primary=True, picture="add-person"))
+        top.addWidget(button("Add user", self.add, primary=True, picture="add_person"))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 24, 28, 24)
         layout.setSpacing(12)
@@ -130,6 +130,8 @@ class UsersPage(QWidget):
                                     "muted"))
         layout.addWidget(self.message)
         layout.addWidget(self.table, 1)
+        for column in (3, 4, 5):
+            self.table.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeMode.Fixed)
         self.refresh()
 
     def refresh(self) -> None:
@@ -151,16 +153,23 @@ class UsersPage(QWidget):
                 switch = button(word, lambda u=user: self.switch(u), danger=bool(user["active"]))
                 switch.setAccessibleName(f"{word} {user['full_name']}")
                 self.set_cell(row, 4, switch)
-            reset = button("New password", lambda u=user: self.reset(u), picture="key")
+            reset = button("New password", lambda u=user: self.reset(u), picture="users_key")
             reset.setAccessibleName(f"New password for {user['full_name']}")
             self.set_cell(row, 5, reset)
+        for column in (3, 4, 5):  # Qt does not look at widgets when it sizes a column
+            self.table.setColumnWidth(column, max(
+                self.table.cellWidget(row, column).sizeHint().width()
+                for row in range(len(users))))
 
     def set_cell(self, row: int, column: int, widget: QWidget) -> None:
         """Put a widget in a cell. The style sheet adds the space beside it."""
+        widget.ensurePolished()  # Qt must know the style before it measures the text
+        widget.setMinimumWidth(widget.sizeHint().width())
         cell = QWidget()
         layout = QHBoxLayout(cell)
         layout.setContentsMargins(0, 6, 0, 6)
         layout.addWidget(widget, 0, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        layout.addSpacing(28)  # the style sheet takes this from the width of the cell
         self.table.setCellWidget(row, column, cell)
 
     def add(self) -> None:

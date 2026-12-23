@@ -35,7 +35,7 @@ class AuditPage(QWidget):
         top.addWidget(text_label("Audit log", "title"), 1)
         top.addWidget(button("Refresh", self.refresh))
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
         layout.addLayout(top)
         layout.addWidget(text_label("Who did what, and when. Nobody can change or delete a line "

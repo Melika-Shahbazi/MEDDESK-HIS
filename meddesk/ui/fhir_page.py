@@ -38,14 +38,14 @@ class FhirPage(QWidget):
         self.results = PersonList("Patients found on the server")
         self.results.itemSelectionChanged.connect(self.update_buttons)
         self.import_button = button("Import selected patient", self.import_selected, primary=True,
-                                    picture="add-person")
+                                    picture="add_person")
 
         search_row = QHBoxLayout()
         search_row.addWidget(self.name, 1)
         search_row.addWidget(self.search_button)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
         layout.addWidget(text_label("Find a patient on a FHIR server", "title"))
         layout.addWidget(text_label(

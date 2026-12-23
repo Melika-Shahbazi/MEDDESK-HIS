@@ -62,7 +62,7 @@ class Field(QWidget):
         layout.addStretch()
 
     def show_error(self, text: str) -> None:
-        self.error.show_text("alert", text)
+        self.error.show_text("field", text)
         self.control.setAccessibleDescription(text)  # for screen readers
 
     def clear_error(self) -> None:

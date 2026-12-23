@@ -50,6 +50,11 @@ def display_day(day: date) -> str:
     return f"{DAYS[day.weekday()]} {display_date(day)}"
 
 
+def short_day(day: date) -> str:
+    """Return a date with a short weekday, such as "Fri 08 Jan 2027"."""
+    return f"{DAYS[day.weekday()][:3]} {display_date(day)}"
+
+
 def display_time(timestamp: str) -> str:
     """Return a saved date and time, such as "11 Jan 2027 at 09:00"."""
     moment = datetime.fromisoformat(timestamp)

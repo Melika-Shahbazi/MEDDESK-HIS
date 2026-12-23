@@ -1,17 +1,17 @@
 """Small building blocks that every page uses."""
 from datetime import date
+from html import escape
 
-from PySide6.QtCore import QPointF, QRect, QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QMessageBox, QPushButton, QSizePolicy, QStyle, QStyledItemDelegate,
                                QVBoxLayout)
 
 from meddesk.clock import age_on, clinic_today, display_date
 from meddesk.patients import allergy_summary
-from meddesk.ui.icons import pixmap, set_icon
-from meddesk.ui.theme import (INK, LINE, MUTED_INK, NAVY, PAPER, PETROL, SELECTED, STATUS,
-                              SURFACE)
+from meddesk.ui.icons import draw_icon, pixmap
+from meddesk.ui.theme import MESSAGES, TAGS, colors
 
 
 def text_label(text: str = "", role: str = "") -> QLabel:
@@ -27,25 +27,97 @@ def text_label(text: str = "", role: str = "") -> QLabel:
     return label
 
 
+class FittedLabel(QLabel):
+    """A label that is always high enough for its text.
+
+    In a small window Qt would otherwise cut the last lines. That must never
+    happen to a name or a list of allergies.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(True)
+        self.lowest = 0  # height for a text of one line
+
+    def fit(self) -> None:
+        self.setMinimumHeight(max(self.lowest, self.heightForWidth(self.width())))
+
+    def resizeEvent(self, event) -> None:  # Qt calls this when the width changes
+        super().resizeEvent(event)
+        self.fit()
+
+
+class TwoWeights(FittedLabel):
+    """One line in two weights, such as a light first name and a bold last name."""
+
+    def __init__(self, size: int, first_weight: int = 400, second_weight: int = 700):
+        super().__init__()
+        self.weights = first_weight, second_weight
+        self.size = size
+        self.tight = -size / 40 if size > 30 else 0  # large text looks better closer together
+        self.plain = ""
+        self.setTextFormat(Qt.TextFormat.RichText)
+
+    def show_parts(self, first: str, second: str, space: str = " ") -> None:
+        self.plain = f"{first}{space}{second}"
+        # A very long name gets smaller, so that it leaves room for the allergies.
+        self.setStyleSheet(f"font-size: {self.size if len(self.plain) < 30 else min(self.size, 24)}px;")
+        # escape(): a name such as "<b>Ann</b>" must stay text, never formatting
+        self.setText(space.join(
+            f'<span style="font-weight: {weight}; letter-spacing: {self.tight}px">{escape(text)}</span>'
+            for text, weight in zip((first, second), self.weights)))
+        self.setAccessibleName(self.plain)
+        self.fit()
+
+
+class Button(QPushButton):
+    """A button that can have an icon in the colors of the current mode."""
+
+    def __init__(self, text: str, picture: str = "", color: str = "ink"):
+        """color is a name in theme.colors."""
+        super().__init__(text)
+        self.picture, self.color = picture, color
+        self.setAutoDefault(True)  # the Enter key works when it has the focus
+        self.apply_colors()
+
+    def apply_colors(self) -> None:
+        if not self.picture:
+            return
+        space = 6 if self.text() else 0  # Qt puts the text too close to the icon
+        icon = QIcon(pixmap(self.picture, colors[self.color], space=space))
+        icon.addPixmap(pixmap(self.picture, colors["muted"], space=space), QIcon.Mode.Disabled)
+        self.setIcon(icon)
+        self.setIconSize(QSize(20 + space, 20))
+
+
 def button(text: str, action, primary: bool = False, picture: str = "",
-           danger: bool = False) -> QPushButton:
+           danger: bool = False) -> Button:
     """Create a button that calls action when it is pressed."""
-    widget = QPushButton(text)
+    widget = Button(text, picture, "white" if primary else "ink")
     widget.setProperty("role", "primary" if primary else "danger" if danger else "")
-    if picture:
-        set_icon(widget, picture, "#FFFFFF" if primary else PETROL)
-    widget.setAutoDefault(True)  # the Enter key works when it has the focus
+    widget.clicked.connect(lambda: action())
+    return widget
+
+
+def round_button(name: str, picture: str, action) -> Button:
+    """Create a round button with only an icon. name is its tooltip."""
+    widget = Button("", picture)
+    widget.setProperty("role", "round")
+    widget.setAccessibleName(name)
+    widget.setToolTip(name)
     widget.clicked.connect(lambda: action())
     return widget
 
 
 def card() -> tuple[QFrame, QVBoxLayout]:
-    """Create a white panel. Return it with the layout to fill."""
+    """Create a colored panel. Return it with the layout to fill."""
     frame = QFrame()
     frame.setProperty("role", "card")
     layout = QVBoxLayout(frame)
-    layout.setContentsMargins(20, 16, 20, 16)
+    layout.setContentsMargins(22, 16, 22, 18)
     layout.setSpacing(10)
+    frame.setMinimumHeight(60)  # lower than 56, Qt draws square corners
     return frame, layout
 
 
@@ -56,36 +128,54 @@ class Message(QFrame):
         """small makes it a short status next to other text."""
         super().__init__()
         self.setObjectName("message")
+        self.small = small
+        self.kind = ""
         self.picture = QLabel()
-        self.label = text_label()
+        self.label = text_label() if small else FittedLabel()
         self.label.setWordWrap(not small)
-        if small:  # as large as its text, never stretched
-            self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(*((10, 4, 10, 4) if small else (12, 8, 12, 8)))
-        layout.setSpacing(8)
-        layout.addWidget(self.picture, 0, Qt.AlignmentFlag.AlignVCenter if small
-                         else Qt.AlignmentFlag.AlignTop)
+        layout.setSpacing(8 if small else 12)
+        layout.addWidget(self.picture, 0, Qt.AlignmentFlag.AlignVCenter)
         layout.addWidget(self.label, 1)
-        if not small:
+        if small:  # as large as its text, never stretched
+            self.setFixedHeight(34)
+            self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            layout.setContentsMargins(10, 0, 14, 0)
+        else:
             self.hide()
 
     def text(self) -> str:
         return self.label.text()
 
     def show_text(self, kind: str, text: str) -> None:
-        """Show the text. kind is a key of theme.STATUS."""
+        """Show the text. kind is a key of theme.MESSAGES."""
         self.set_content(kind, text)
         self.show()
 
     def set_content(self, kind: str, text: str) -> None:
-        color, background, picture = STATUS[kind]
         self.kind = kind
-        self.picture.setPixmap(pixmap(picture, color))
         self.label.setText(text)
         self.setAccessibleName(text)
-        self.setStyleSheet(f"#message {{ background: {background}; border-radius: 6px; }}"
-                           f" QLabel {{ color: {color}; font-weight: bold; }}")
+        self.apply_colors()
+
+    def apply_colors(self) -> None:
+        if not self.kind:
+            return
+        names = (TAGS if self.small else MESSAGES)[self.kind]
+        color, background, border = (colors.get(name, "transparent") for name in names[:3])
+        in_field = self.kind == "field"
+        size = 18 if self.small or in_field else 22
+        self.picture.setPixmap(pixmap(names[3], color, size))
+        if not self.small:
+            self.layout().setContentsMargins(*((0, 2, 0, 2) if in_field else (22, 8, 22, 8)))
+        self.setStyleSheet(
+            f"#message {{ background: {background}; border: 1px solid {border};"
+            f" border-radius: {17 if self.small else 0 if in_field else 26}px; }}"
+            f" QLabel {{ color: {color}; font-weight: 600;"
+            f" font-size: {15 if self.small or in_field else 17}px; }}")
+        if not self.small:
+            self.label.lowest = 0 if in_field else 34  # 52 with the space around it
+            self.label.fit()
 
     def clear_text(self) -> None:
         self.label.clear()
@@ -93,7 +183,7 @@ class Message(QFrame):
 
 
 def status(kind: str, text: str) -> Message:
-    """Create a short status, such as "Booked".
+    """Create a short status, such as "Active". kind is a key of theme.TAGS.
 
     It appears together with the page it is put in. Calling show() here would
     open it as a separate window for a moment, and take the keyboard focus.
@@ -103,37 +193,70 @@ def status(kind: str, text: str) -> Message:
     return widget
 
 
-class RowPainter(QStyledItemDelegate):
-    """Draws one row of a PersonList: a bold name, a second line, a number."""
+ROW, GAP = 68, 8  # height of a row in a list, and the space below it
 
-    def sizeHint(self, _option, _index) -> QSize:
-        return QSize(200, 62)
+
+class RowPainter(QStyledItemDelegate):
+    """Draws one row of a PersonList as a rounded card.
+
+    A MedDesk number is shown in a circle on the left. Another number, such as
+    the one of a server, is longer and is shown on the right.
+    """
+
+    def sizeHint(self, _option, index) -> QSize:
+        note = index.data(Qt.ItemDataRole.UserRole + 1)[3]
+        return QSize(200, ROW + GAP + (17 if note else 0))
 
     def paint(self, painter, option, index) -> None:  # Qt calls this for each row
-        first, second, number = index.data(Qt.ItemDataRole.UserRole + 1)
-        painter.save()
-        area = option.rect
+        first, second, number, note = index.data(Qt.ItemDataRole.UserRole + 1)
         selected = bool(option.state & QStyle.StateFlag.State_Selected)
-        painter.fillRect(area, QColor(SELECTED if selected else SURFACE))
-        painter.setPen(QColor(LINE))
-        painter.drawLine(area.bottomLeft(), area.bottomRight())
-        if selected:  # a bar too, so that color is not the only sign
-            painter.fillRect(QRect(area.left(), area.top(), 5, area.height()), QColor(PETROL))
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        focused = bool(option.state & QStyle.StateFlag.State_HasFocus)
+        ink = colors["bg"] if selected else colors["ink"]
+        muted = colors["bg"] if selected else colors["muted"]
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        edge = 2 if focused else 0  # room for the focus ring
+        area = QRectF(option.rect).adjusted(edge, 4 + edge, -4 - edge, 4 - GAP - edge)
+        painter.setPen(QPen(QColor(colors["border"]), 3) if focused else Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(colors["ink" if selected else "hover" if hovered else "card"]))
+        painter.drawRoundedRect(area, 24, 24)
 
-        text = area.adjusted(16, 9, -14, -9)
-        font = option.font
-        width = painter.fontMetrics().horizontalAdvance(number)
-        painter.setPen(QColor(INK))
-        painter.drawText(text, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, number)
-        text.setWidth(text.width() - width - (10 if number else 0))
-        for line, bold, color, side in ((first, True, INK, Qt.AlignmentFlag.AlignTop),
-                                        (second, False, INK if selected else MUTED_INK,
-                                         Qt.AlignmentFlag.AlignBottom)):
-            font.setBold(bold)
+        def write(where: QRectF, text: str, size: int, weight: int, color: str, side) -> float:
+            """Write one line, cut with ... if it is too long. Return its width."""
+            font = QFont("Figtree")
+            font.setPixelSize(size)
+            font.setWeight(QFont.Weight(weight))
             painter.setFont(font)
             painter.setPen(QColor(color))
-            shown = painter.fontMetrics().elidedText(line, Qt.TextElideMode.ElideRight, text.width())
-            painter.drawText(text, side | Qt.AlignmentFlag.AlignLeft, shown)
+            shown = painter.fontMetrics().elidedText(
+                text, Qt.TextElideMode.ElideRight, int(where.width()))
+            painter.drawText(where, side | Qt.AlignmentFlag.AlignVCenter, shown)
+            return painter.fontMetrics().horizontalAdvance(shown)
+
+        left, center = Qt.AlignmentFlag.AlignLeft, Qt.AlignmentFlag.AlignHCenter
+        lines = area.adjusted(20, 0, -18, 0)
+        if number.startswith("ID "):
+            disc = QRectF(area.left() + 8, area.center().y() - 26, 52, 52)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(colors["button" if selected else "field"]))
+            painter.drawEllipse(disc)
+            inside = colors["white"] if selected else colors["ink"]
+            write(QRectF(disc.left(), disc.top() + 9, 52, 14), "ID", 12, 500, inside, center)
+            digits = number[3:]
+            write(QRectF(disc.left(), disc.top() + 22, 52, 21), digits,
+                  18 if len(digits) < 5 else 13, 700, inside, center)
+            lines.setLeft(disc.right() + 14)
+        elif number:
+            width = write(lines, number, 15, 500, ink, Qt.AlignmentFlag.AlignRight)
+            lines.setRight(lines.right() - width - 12)
+        top = area.center().y() - (32 if note else 21)
+        write(QRectF(lines.left(), top, lines.width(), 22), first, 17, 600, ink, left)
+        write(QRectF(lines.left(), top + 22, lines.width(), 20), second, 15, 400, muted, left)
+        if note:
+            draw_icon(painter, "warning", muted, QRectF(lines.left(), top + 44, 16, 16))
+            write(QRectF(lines.left() + 22, top + 42, lines.width() - 22, 20), note, 15, 600,
+                  muted, left)
         painter.restore()
 
 
@@ -144,14 +267,18 @@ class PersonList(QListWidget):
         super().__init__()
         self.setAccessibleName(name)
         self.setItemDelegate(RowPainter(self))
+        self.setMouseTracking(True)  # so that a row reacts to the mouse
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
 
-    def add_person(self, value, first: str, second: str, number: str = "") -> QListWidgetItem:
-        full_text = ", ".join(part for part in (first, second, number) if part)
+    def add_person(self, value, first: str, second: str, number: str = "",
+                   note: str = "") -> QListWidgetItem:
+        """note is a third line for a warning."""
+        full_text = ", ".join(part for part in (first, second, number, note) if part)
         item = QListWidgetItem(full_text)  # what a screen reader says
         item.setToolTip(full_text)         # a very long name is cut in the row
         item.setData(Qt.ItemDataRole.UserRole, value)
-        item.setData(Qt.ItemDataRole.UserRole + 1, (first, second, number))
+        item.setData(Qt.ItemDataRole.UserRole + 1, (first, second, number, note))
         self.addItem(item)
         return item
 
@@ -165,58 +292,57 @@ class PersonList(QListWidget):
         return items[0].data(Qt.ItemDataRole.UserRole) if items else None
 
 
-# How serious each allergy state looks on the wristband
-ALLERGY_KINDS = {"recorded": "alert", "none_known": "ok", "not_recorded": "warning"}
+class AllergyBanner(Message):
+    """The allergies. Its three states never look alike: red, plain or outlined."""
+    KINDS = {"recorded": "alert", "none_known": "none", "not_recorded": "warning"}
+
+    def show_patient(self, patient: dict) -> None:
+        self.show_text(self.KINDS[patient["allergy_status"]], allergy_summary(patient))
+
+    def apply_colors(self) -> None:
+        super().apply_colors()
+        self.label.setStyleSheet("font-size: 19px; font-weight: 700;")
+        self.label.fit()
 
 
 class Wristband(QFrame):
-    """The strip at the top of a patient: who is this, and which allergies?
+    """The card at the top of a patient: who is this, and which allergies?
 
-    It looks like a hospital wristband, so it is always recognized.
+    It stays outside every scroll area, so it is always visible.
     """
 
     def __init__(self):
         super().__init__()
-        self.name = text_label()
-        self.name.setStyleSheet("font-size: 26px; font-weight: bold;")
-        self.birth = text_label()
-        self.number = text_label()
-        self.allergies = Message()
-
+        self.setObjectName("identity")
+        self.name = TwoWeights(36)
+        self.birth = TwoWeights(17, 400, 600)
+        self.number = TwoWeights(17, 400, 600)
+        self.allergies = AllergyBanner()
         facts = QHBoxLayout()
-        facts.setSpacing(28)
+        facts.setSpacing(20)
         facts.addWidget(self.birth)
         facts.addWidget(self.number)
         facts.addStretch()
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 14, 96, 14)  # room for the holes on the right
-        layout.setSpacing(6)
-        layout.addWidget(self.name)
-        layout.addLayout(facts)
-        layout.addWidget(self.allergies)
         for label in (self.birth, self.number):
             label.setWordWrap(False)
+        text = QVBoxLayout()
+        text.setContentsMargins(6, 0, 6, 0)
+        text.setSpacing(4)
+        text.addWidget(self.name)
+        text.addLayout(facts)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 14, 20, 18)
+        layout.setSpacing(9)
+        layout.addLayout(text)
+        layout.addWidget(self.allergies)
 
     def show_patient(self, patient: dict) -> None:
         birth_date = date.fromisoformat(patient["birth_date"])
         age = age_on(birth_date, clinic_today())
-        self.name.setText(f"{patient['first_name']} {patient['last_name']}")
-        self.birth.setText(f"Born {display_date(birth_date)} ({age} years)")
-        self.number.setText(f"Patient ID {patient['patient_id']}")
-        self.allergies.show_text(ALLERGY_KINDS[patient["allergy_status"]],
-                                 allergy_summary(patient))
-
-    def paintEvent(self, _event) -> None:  # Qt calls this to draw the frame
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor(NAVY), 2))
-        painter.setBrush(QColor(SURFACE))
-        painter.drawRoundedRect(self.rect().adjusted(1, 1, -1, -1), 22, 22)
-        painter.setBrush(QColor(PAPER))
-        for distance in (28, 52, 76):  # the holes that close a wristband
-            painter.drawEllipse(QPointF(self.width() - distance, self.height() / 2), 6, 6)
-        painter.end()
+        self.name.show_parts(patient["first_name"], patient["last_name"])
+        self.birth.show_parts("Born", f"{display_date(birth_date)} ({age} years)")
+        self.number.show_parts("Patient ID", str(patient["patient_id"]))
+        self.allergies.show_patient(patient)
 
 
 def confirm(parent, title: str, text: str, action: str, keep: str = "Cancel") -> bool:

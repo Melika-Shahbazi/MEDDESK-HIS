@@ -111,7 +111,7 @@ libre de Bruxelles (ULB), by **Melika Shahbazi**, **Cauviya Sri Kirubanandan**,
   extension.
 
 Included files from others:
-[Atkinson Hyperlegible](meddesk/ui/fonts/OFL.txt) font by the Braille Institute
+[Figtree](meddesk/ui/fonts/OFL.txt) font by The Figtree Project Authors
 (SIL Open Font License), the [FHIR R4 schema](meddesk/standards/README.md) by HL7
 (CC0), and the [HealthDCAT-AP and DCAT-AP shapes](tests/shapes/README.md) by the
 European Union (CC BY 4.0).

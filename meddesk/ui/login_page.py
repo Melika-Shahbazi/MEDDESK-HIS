@@ -4,7 +4,7 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from meddesk.ui.form import Field
-from meddesk.ui.theme import NAVY, SURFACE
+from meddesk.ui.theme import DARK_TEXT
 from meddesk.ui.widgets import Message, button, text_label
 from meddesk.users import log_in, users_exist
 
@@ -19,8 +19,8 @@ class Slogan(QWidget):
         layout.setSpacing(2)
         heading, text = text_label("Check the wristband"), text_label(
             "Name, birth date, ID and allergies stay in view.")
-        heading.setStyleSheet(f"color: {NAVY}; font-size: 24px; font-weight: bold;")
-        text.setStyleSheet(f"color: {NAVY};")
+        heading.setStyleSheet(f"color: {DARK_TEXT}; font-size: 24px; font-weight: 700;")
+        text.setStyleSheet(f"color: {DARK_TEXT};")
         layout.addWidget(heading)
         layout.addWidget(text)
 
@@ -28,21 +28,21 @@ class Slogan(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(SURFACE))
+        painter.setBrush(QColor("white"))
         painter.drawRoundedRect(self.rect(), 26, 26)
-        painter.setBrush(QColor(NAVY))
+        painter.setBrush(QColor(DARK_TEXT))
         for distance in (28, 52, 76):
             painter.drawEllipse(QPointF(self.width() - distance, self.height() / 2), 6, 6)
         painter.end()
 
 
 class PasswordPage(QWidget):
-    """What both screens share: the navy side, a form, and one message."""
+    """What both screens share: the green side, a form, and one message."""
     accepted = Signal()
 
     def __init__(self, action: str):
         super().__init__()
-        side = QWidget(objectName="navigation")
+        side = QWidget(objectName="side")
         side_layout = QVBoxLayout(side)
         side_layout.setContentsMargins(56, 40, 56, 40)
         side_layout.setSpacing(24)
@@ -121,7 +121,7 @@ class LockPage(PasswordPage):
         self.title.setText("Screen locked")
         self.who = text_label()
         self.form.insertWidget(1, self.who)
-        self.form.addWidget(button("Log out", self.log_out.emit, picture="log-out"))
+        self.form.addWidget(button("Log out", self.log_out.emit, picture="log_out"))
 
     def username(self) -> str:
         return self.user["username"]

@@ -26,7 +26,7 @@ class MyAppointmentsPage(QWidget):
         area, self.rows = scrolling_tab()
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
         layout.addWidget(text_label("My appointments", "title"))
         layout.addWidget(text_label("To change or cancel an appointment, call the reception.",

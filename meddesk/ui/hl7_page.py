@@ -83,7 +83,7 @@ class Hl7Page(QWidget):
         columns.addLayout(left, 2)
         columns.addLayout(right, 4)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
         layout.addWidget(text_label("HL7 messages", "title"))
         layout.addLayout(top)

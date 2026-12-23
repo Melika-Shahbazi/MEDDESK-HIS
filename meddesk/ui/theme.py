@@ -1,145 +1,236 @@
-"""Colors, font and style of the whole interface, in one place."""
+"""Colors, font and style of the whole interface, in one place.
+
+There is a light and a dark mode. Everything reads the dictionary `colors`,
+so switching the mode changes the values in it and draws everything again.
+"""
 from pathlib import Path
 
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication
 
-# Contrast with the background it is used on is given as x:1. Text needs 4.5.
-PAPER = "#F3F6F7"
-SURFACE = "#FFFFFF"
-INK = "#16242B"          # 14.6 on paper
-MUTED_INK = "#4A5D66"    # 6.3 on paper
-PETROL = "#1F5F6B"       # white text on it: 7.2
-NAVY = "#17343D"         # navigation
-BORDER = "#7F939B"       # 3.2, enough for the edge of a control
-FOCUS = "#B4460F"        # 5.5
-SELECTED = "#DCE9EC"     # light petrol behind a selected row
+LIGHT = {
+    "bg": "#FFFFFF", "card": "#E7F5DC", "field": "#FFFFFF", "ink": "#1F2617",
+    "muted": "#4A563C", "line": "#CFE1B9", "border": "#728156", "button": "#5C6A44",
+    "button_hover": "#47542F", "icon_circle": "#728156", "hover": "#CFE1B9",
+    "red": "#A3222B", "red_text": "#97202A", "focus": "#1F2617", "white": "#FFFFFF",
+}
+DARK = {
+    "bg": "#12160D", "card": "#222A19", "field": "#0B0E07", "ink": "#F3F9ED",
+    "muted": "#B6C99B", "line": "#3A462C", "border": "#88976C", "button": "#66744B",
+    "button_hover": "#47542F", "icon_circle": "#728156", "hover": "#34402A",
+    "red": "#B0303A", "red_text": "#FFB3AE", "focus": "#CFE1B9", "white": "#FFFFFF",
+}
+colors = dict(LIGHT)  # the colors in use now
 
-LINE = "#DCE4E7"         # decoration only: edges of cards and rows
+# Departments keep their color in both modes, always with DARK_TEXT on it.
+DARK_TEXT = "#1F2617"
+DEPARTMENTS = {  # name -> (color, icon)
+    "General Practice": ("#CFE1B9", "general_practice"),
+    "Orthopedics": ("#B6C99B", "orthopedics"),
+    "Cardiology": ("#98A77C", "cardiology"),
+}
+OTHER_DEPARTMENT = ("#CFE1B9", "person")
 
-# kind -> (text color, background, icon). Never color alone: always an icon
-# and words too.
-STATUS = {
-    "alert": ("#A3201D", "#FCEDEC", "alert"),
-    "warning": ("#7A4B00", "#FFF4DC", "unknown"),
-    "ok": ("#1C6440", "#E8F5EE", "ok"),
-    "info": (INK, SELECTED, "info"),
-    "off": (MUTED_INK, "#EDF1F3", "lock"),
+# kind -> (text color, background, border, icon), as names in `colors`. Never
+# color alone: always an icon and words too. Red is for allergies and errors only.
+MESSAGES = {
+    "alert": ("white", "red", "red", "warning"),
+    "warning": ("ink", "field", "border", "warning"),
+    "ok": ("bg", "ink", "ink", "check"),
+    "info": ("ink", "card", "card", "info"),
+    "none": ("ink", "field", "field", "check"),  # no known allergies
+    "field": ("red_text", "", "", "warning"),  # the text below a wrong field
+}
+TAGS = {  # small statuses, such as "Active"
+    "alert": ("white", "red", "red", "warning"),
+    "warning": ("ink", "field", "border", "warning"),
+    "ok": ("ink", "field", "field", "check"),
+    "info": ("ink", "field", "field", "calendar"),
+    "off": ("ink", "hover", "hover", "lock"),
 }
 
 FONT_FOLDER = Path(__file__).with_name("fonts")
 ICON_FOLDER = Path(__file__).with_name("icons")
 ARROW = Path(__file__).with_name("arrow-down.svg").as_posix()
 
-# On focus a border grows from 1 to 3 pixels, and the padding shrinks by the
-# same 2 pixels, so that nothing moves.
-STYLE = f"""
-QWidget {{ color: {INK}; font-size: 16px; }}
-QLabel {{ background: transparent; }}
-QLabel[role="title"] {{ font-size: 28px; font-weight: bold; }}
-QLabel[role="heading"] {{ font-size: 18px; font-weight: bold; }}
-QLabel[role="label"] {{ font-size: 15px; font-weight: bold; }}
-QLabel[role="muted"] {{ color: {MUTED_INK}; font-size: 15px; }}
-QFrame[role="card"] {{
-    background: {SURFACE}; border: 1px solid {LINE}; border-radius: 10px;
-}}
 
-QLineEdit, QListWidget, QPlainTextEdit, QComboBox, QTableWidget {{
-    background: {SURFACE}; border: 1px solid {BORDER}; border-radius: 6px; padding: 2px;
+def style_sheet(c: dict[str, str]) -> str:
+    """Return the Qt style sheet for one dictionary of colors.
+
+    Qt draws square corners when border-radius is more than half the height, so
+    every round part has a fixed height. On focus a border grows to 3 pixels,
+    and the inside shrinks by the same amount, so that nothing moves.
+    """
+    return f"""
+QWidget {{ color: {c['ink']}; font-family: Figtree; font-size: 17px; }}
+QLabel {{ background: transparent; }}
+QLabel[role="title"] {{ font-size: 38px; font-weight: 700; }}
+QLabel[role="heading"] {{ font-size: 24px; font-weight: 600; }}
+QLabel[role="strong"] {{ font-weight: 600; }}
+QLabel[role="label"] {{ font-size: 15px; font-weight: 600; }}
+QLabel[role="muted"] {{ color: {c['muted']}; font-size: 15px; }}
+QFrame[role="card"] {{ background: {c['card']}; border: none; border-radius: 28px; }}
+#identity {{ background: {c['card']}; border-radius: 32px; }}
+
+QLineEdit, QComboBox {{
+    background: {c['field']}; border: 1px solid {c['border']}; border-radius: 26px;
+    min-height: 50px; max-height: 50px; padding: 0 20px;
+    selection-background-color: {c['button']}; selection-color: white;
 }}
-QLineEdit, QComboBox {{ min-height: 38px; padding-left: 10px; }}
-QPlainTextEdit {{ padding: 4px 8px; }}
-QLineEdit:focus, QListWidget:focus, QComboBox:focus, QTableWidget:focus {{
-    border: 3px solid {FOCUS}; padding: 0px;
+QLineEdit:focus, QComboBox:focus {{
+    border: 3px solid {c['focus']}; min-height: 46px; max-height: 46px; padding: 0 18px;
 }}
-QLineEdit:focus, QComboBox:focus {{ padding-left: 8px; }}
-QPlainTextEdit:focus {{ border: 3px solid {FOCUS}; padding: 2px 6px; }}
-QListWidget, QTableWidget {{ border-color: {LINE}; outline: 0; }}
+QPlainTextEdit {{
+    background: {c['field']}; border: 1px solid {c['border']}; border-radius: 26px;
+    padding: 10px 16px;
+}}
+QPlainTextEdit:focus {{ border: 3px solid {c['focus']}; padding: 8px 14px; }}
 QComboBox QAbstractItemView {{
-    background: {SURFACE}; selection-background-color: {SELECTED}; selection-color: {INK};
+    background: {c['field']}; selection-background-color: {c['hover']};
+    selection-color: {c['ink']};
 }}
-QComboBox::drop-down {{ border: none; width: 34px; }}
+QComboBox::drop-down {{ border: none; width: 44px; }}
 QComboBox::down-arrow {{ image: url("{ARROW}"); width: 14px; height: 14px; }}
 
-QHeaderView {{ background: {SURFACE}; }}
-QHeaderView::section {{
-    background: {SURFACE}; color: {MUTED_INK}; font-size: 15px; font-weight: normal;
-    border: none; border-bottom: 1px solid {LINE}; padding: 10px 14px;
+QListWidget {{ background: transparent; border: none; outline: 0; }}
+QTableWidget {{
+    background: {c['card']}; border: 3px solid {c['card']}; border-radius: 28px;
+    padding: 8px 12px; outline: 0;
 }}
-QTableWidget::item {{ border-bottom: 1px solid {LINE}; padding: 0 14px; }}
-QTableWidget::item:selected {{ background: {SELECTED}; color: {INK}; }}
+QTableWidget:focus {{ border-color: {c['focus']}; }}
+QHeaderView {{ background: {c['card']}; }}
+QHeaderView::section {{
+    background: {c['card']}; color: {c['muted']}; font-size: 15px; font-weight: 500;
+    border: none; border-bottom: 1px solid {c['line']}; padding: 10px 14px;
+}}
+QTableWidget::item {{ border-bottom: 1px solid {c['line']}; padding: 0 14px; }}
+QTableWidget::item:selected {{ background: {c['hover']}; color: {c['ink']}; }}
 
 QRadioButton {{ min-height: 38px; padding: 0 6px; border: 3px solid transparent; }}
-QRadioButton:focus {{ border: 3px solid {FOCUS}; border-radius: 6px; }}
+QRadioButton:focus {{ border: 3px solid {c['focus']}; border-radius: 22px; }}
 QRadioButton::indicator {{
-    width: 16px; height: 16px; border: 2px solid {MUTED_INK}; border-radius: 10px;
-    background: {SURFACE};
+    width: 16px; height: 16px; border: 2px solid {c['ink']}; border-radius: 10px;
+    background: {c['field']};
 }}
-QRadioButton::indicator:checked {{ width: 8px; height: 8px; border: 6px solid {PETROL}; }}
+QRadioButton::indicator:checked {{ width: 8px; height: 8px; border: 6px solid {c['ink']}; }}
 
 QPushButton {{
-    min-height: 42px; padding: 0 16px; border-radius: 6px; font-weight: bold;
-    background: {SURFACE}; color: {PETROL}; border: 1px solid {BORDER};
+    min-height: 52px; max-height: 52px; padding: 0 26px; border: none; border-radius: 26px;
+    font-weight: 600; background: {c['card']}; color: {c['ink']};
 }}
-QPushButton:hover {{ background: {SELECTED}; }}
-QPushButton[role="primary"] {{ background: {PETROL}; color: white; border-color: {PETROL}; }}
-QPushButton[role="primary"]:hover {{ background: {NAVY}; }}
-QPushButton[role="danger"] {{ color: #A3201D; border-color: #A3201D; }}
-QPushButton:focus {{ border: 3px solid {FOCUS}; padding: 0 14px; min-height: 38px; }}
-QPushButton:disabled {{
-    background: {PAPER}; color: {MUTED_INK}; border: 1px dashed {BORDER};
+QPushButton:hover {{ background: {c['hover']}; }}
+QPushButton:focus {{
+    border: 3px solid {c['focus']}; min-height: 46px; max-height: 46px; padding: 0 23px;
+}}
+QFrame[role="card"] QPushButton, QTableWidget QPushButton {{ background: {c['field']}; }}
+QFrame[role="card"] QPushButton:hover, QTableWidget QPushButton:hover {{
+    background: {c['hover']};
+}}
+QPushButton[role="primary"], QFrame[role="card"] QPushButton[role="primary"] {{
+    background: {c['button']}; color: white;
+}}
+QPushButton[role="primary"]:hover, QFrame[role="card"] QPushButton[role="primary"]:hover {{
+    background: {c['button_hover']};
+}}
+QPushButton[role="danger"], QTableWidget QPushButton[role="danger"] {{
+    background: transparent; color: {c['red_text']}; border: 2px solid {c['red_text']};
+    min-height: 48px; max-height: 48px; padding: 0 24px;
+}}
+QPushButton[role="danger"]:hover, QTableWidget QPushButton[role="danger"]:hover {{
+    background: {c['red']}; color: white; border-color: {c['red']};
+}}
+QPushButton[role="danger"]:focus {{
+    border: 3px solid {c['focus']}; min-height: 46px; max-height: 46px; padding: 0 23px;
+}}
+QPushButton[role="round"] {{ min-width: 52px; max-width: 52px; padding: 0; }}
+QPushButton[role="round"]:focus {{ min-width: 46px; max-width: 46px; }}
+QPushButton[role="on-color"] {{
+    background: transparent; color: {DARK_TEXT}; border: 2px solid {DARK_TEXT};
+    border-radius: 22px; min-height: 40px; max-height: 40px; padding: 0 14px; font-size: 15px;
+}}
+QPushButton[role="on-color"]:hover {{ background: {DARK_TEXT}; color: white; }}
+QPushButton[role="on-color"]:focus {{ background: {DARK_TEXT}; color: white; }}
+QPushButton:disabled, QPushButton[role="primary"]:disabled {{
+    background: {c['hover']}; color: {c['muted']};
 }}
 
-QSlider {{ min-height: 44px; border: 3px solid transparent; border-radius: 6px; }}
-QSlider:focus {{ border: 3px solid {FOCUS}; }}
-QSlider::groove:horizontal {{ height: 6px; background: {BORDER}; border-radius: 3px; }}
-QSlider::sub-page:horizontal {{ background: {PETROL}; border-radius: 3px; }}
+QToolButton[role="action"] {{
+    background: transparent; border: 3px solid transparent; border-radius: 16px;
+    font-size: 15px; font-weight: 500; padding: 0;
+}}
+QToolButton[role="action"]:focus {{ border-color: {c['focus']}; }}
+QToolButton[role="action"]:disabled {{ color: {c['muted']}; }}
+
+#menu {{ background: {c['card']}; border-radius: 30px; min-height: 60px; max-height: 60px; }}
+#menu QPushButton {{ font-weight: 500; padding: 0 22px; }}
+#menu QPushButton:hover {{ background: {c['hover']}; }}
+#menu QPushButton:checked {{ background: {c['field']}; font-weight: 600; }}
+#menu QPushButton:focus {{ padding: 0 19px; }}
+
+#side {{ background: {c['button']}; }}
+#side QLabel {{ color: white; }}
+
+QSlider {{ min-height: 44px; border: 3px solid transparent; border-radius: 16px; }}
+QSlider:focus {{ border: 3px solid {c['focus']}; }}
+QSlider::groove:horizontal {{ height: 6px; background: {c['border']}; border-radius: 3px; }}
+QSlider::sub-page:horizontal {{ background: {c['button']}; border-radius: 3px; }}
 QSlider::handle:horizontal {{
-    width: 24px; height: 24px; margin: -9px 0; border-radius: 12px; background: {PETROL};
+    width: 24px; height: 24px; margin: -9px 0; border-radius: 12px; background: {c['button']};
 }}
 
-QTabWidget::pane {{ border: none; border-top: 1px solid {LINE}; }}
+QTabWidget::pane {{ border: none; }}
 QTabBar::tab {{
-    min-height: 40px; padding: 0 16px; color: {MUTED_INK};
-    border: none; border-bottom: 4px solid transparent;
+    height: 48px; padding: 0 19px; margin: 0 4px 0 0; font-weight: 500;
+    background: {c['card']}; border: 3px solid {c['card']}; border-radius: 27px;
 }}
-QTabBar::tab:selected {{ color: {INK}; border-bottom: 4px solid {PETROL}; }}
-QTabBar::tab:selected:focus {{ border-bottom: 4px solid {FOCUS}; background: {SELECTED}; }}
+QTabBar::tab:hover {{ background: {c['hover']}; border-color: {c['hover']}; }}
+QTabBar::tab:selected {{ background: {c['field']}; border-color: {c['card']}; font-weight: 600; }}
+QTabBar::tab:selected:focus {{ border-color: {c['focus']}; }}
 
-#navigation {{ background: {NAVY}; }}
-#navigation QLabel {{ color: white; }}
-#navigation QLabel[role="muted"] {{ color: #B9CDD3; }}
-#navigation QPushButton {{
-    background: {NAVY}; color: #DCE8EB; border: 1px solid {NAVY}; text-align: left;
-    font-weight: normal; padding: 0 12px;
-}}
-#navigation QPushButton:hover {{ background: #24505C; }}
-#navigation QPushButton:checked {{ background: {SURFACE}; color: {NAVY}; font-weight: bold; }}
-#navigation QPushButton[role="small"] {{ border-color: #5E7F89; color: white; font-size: 15px; padding: 0 8px; }}
-#navigation QPushButton:focus {{ border: 3px solid #F2A97F; padding: 0 10px; }}
-#navigation QPushButton[role="small"]:focus {{ border: 3px solid #F2A97F; padding: 0 6px; }}
-#separator {{ background: #3A5862; }}
-
-QScrollArea {{ border: none; }}
-QScrollBar:vertical {{ background: transparent; width: 14px; margin: 0; }}
+QScrollArea {{ border: none; background: transparent; }}
+QScrollArea > QWidget > QWidget {{ background: transparent; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
 QScrollBar::handle:vertical {{
-    background: {BORDER}; border-radius: 5px; margin: 2px; min-height: 44px;
+    background: {c['border']}; border-radius: 3px; margin: 2px; min-height: 44px;
 }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 """
 
 
-def apply_theme(application: QApplication) -> None:
-    """Load the bundled font and style the application."""
+def load_fonts() -> None:
     for file in sorted(FONT_FOLDER.glob("*.ttf")):
         if QFontDatabase.addApplicationFont(str(file)) == -1:  # -1 means failure
             raise RuntimeError(f"Cannot load the font {file.name}")
+
+
+def apply_theme(application: QApplication) -> None:
+    """Style the application with the colors in use now."""
+    if "Figtree" not in QFontDatabase.families():
+        load_fonts()
     application.setStyle("Fusion")  # the same look on every computer
-    application.setFont(QFont("Atkinson Hyperlegible"))
+    application.setFont(QFont("Figtree"))
     palette = application.palette()  # colors of what the style sheet does not name
-    palette.setColor(QPalette.ColorRole.Window, QColor(PAPER))
-    palette.setColor(QPalette.ColorRole.Base, QColor(SURFACE))
-    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text):
-        palette.setColor(role, QColor(INK))
+    for role, name in [(QPalette.ColorRole.Window, "bg"), (QPalette.ColorRole.Base, "field"),
+                       (QPalette.ColorRole.WindowText, "ink"), (QPalette.ColorRole.Text, "ink"),
+                       (QPalette.ColorRole.Button, "card"), (QPalette.ColorRole.ButtonText, "ink"),
+                       (QPalette.ColorRole.PlaceholderText, "muted")]:
+        palette.setColor(role, QColor(colors[name]))
     application.setPalette(palette)
-    application.setStyleSheet(STYLE)
+    application.setStyleSheet(style_sheet(colors))
+
+
+def is_dark() -> bool:
+    return colors["bg"] == DARK["bg"]
+
+
+def switch_mode() -> None:
+    """Change between light and dark, also in windows that are open."""
+    colors.update(LIGHT if is_dark() else DARK)
+    application = QApplication.instance()
+    apply_theme(application)
+    for widget in application.allWidgets():
+        # Icons are pictures, so the style sheet cannot color them. Our own
+        # widgets with an icon have this function to draw it again.
+        if hasattr(widget, "apply_colors"):
+            widget.apply_colors()
+        widget.update()

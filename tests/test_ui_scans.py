@@ -84,7 +84,6 @@ def test_a_damaged_scan_is_explained(page, temporary_data_folder):
 def test_reception_has_no_scans_tab(application, scans):  # noqa: F811
     log_in("reception", scans["reception"])
     workspace = Workspace()
-    titles = [workspace.patients_page.tabs.tabText(i)
-              for i in range(workspace.patients_page.tabs.count())]
-    assert not any("Scans" in title or "notes" in title for title in titles)
+    assert workspace.patients_page.tabs is None and workspace.patients_page.scans_tab is None
+    assert workspace.patients_page.note is None
     workspace.close()

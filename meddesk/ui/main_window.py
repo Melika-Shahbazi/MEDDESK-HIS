@@ -19,8 +19,8 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("MedDesk demo")
-        self.resize(1280, 800)
-        self.setMinimumSize(1080, 640)
+        self.resize(1440, 820)
+        self.setMinimumSize(1280, 700)
         self.workspace = None
         self.last_activity = time.time()
 

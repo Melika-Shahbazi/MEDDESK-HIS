@@ -17,12 +17,12 @@ class RegisterPage(QWidget):
         self.form = PatientForm()
 
         buttons = QHBoxLayout()
-        buttons.addWidget(button("Register patient", self.save, primary=True, picture="add-person"))
+        buttons.addWidget(button("Register patient", self.save, primary=True, picture="add_person"))
         buttons.addWidget(button("Clear form", self.ask_to_clear))
         buttons.addStretch()
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
         layout.addWidget(text_label("Register a patient", "title"))
         layout.addWidget(text_label("This is a demo: enter invented people only.", "muted"))

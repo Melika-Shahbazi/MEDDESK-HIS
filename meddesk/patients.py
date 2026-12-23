@@ -1,6 +1,8 @@
 """Save and read patients."""
 from contextlib import closing
 from datetime import date
+from difflib import SequenceMatcher
+from itertools import combinations
 
 from meddesk.access import OWN_PATIENTS, current_user, record, record_opened, require
 from meddesk.clock import clinic_today
@@ -248,6 +250,28 @@ def search_patients(text: str = "") -> list[dict]:
     return [dict(row) for row in rows
             if wanted in f"{row['first_name']} {row['last_name']}".casefold()
             or wanted == str(row["patient_id"])]
+
+
+def look_alikes(patients: list[dict]) -> set[int]:
+    """Return the numbers of patients whose name is easy to confuse with another.
+
+    Rule: one of the two names is the same, and the other is nearly the same,
+    such as Alma Demobirch and Alma Demobirk. The birth date does not matter.
+    """
+    def simple(name: str) -> str:
+        return name.strip().casefold()
+
+    found = set()
+    for same, other in (("first_name", "last_name"), ("last_name", "first_name")):
+        groups = {}  # only people who share a name are compared, so it stays fast
+        for patient in patients:
+            groups.setdefault(simple(patient[same]), []).append(patient)
+        for group in groups.values():
+            for one, two in combinations(group, 2):
+                likeness = SequenceMatcher(None, simple(one[other]), simple(two[other])).ratio()
+                if likeness >= 0.8:  # 1.0 is equal
+                    found |= {one["patient_id"], two["patient_id"]}
+    return found
 
 
 def find_same_person(first_name: str, last_name: str, birth_date: date) -> list[int]:

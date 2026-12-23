@@ -1,19 +1,31 @@
-"""What a user sees after the login: navigation on the left, one page on the right."""
+"""What a user sees after the login: a menu at the top, one page below it."""
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import (QButtonGroup, QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QButtonGroup, QFrame, QHBoxLayout, QLabel, QStackedWidget,
+                               QVBoxLayout, QWidget)
 
 from meddesk.access import current_user
 from meddesk.ui.audit_page import AuditPage
 from meddesk.ui.fhir_page import FhirPage
 from meddesk.ui.hl7_page import Hl7Page
-from meddesk.ui.icons import set_icon
+from meddesk.ui.icons import circle, pixmap
 from meddesk.ui.my_appointments_page import MyAppointmentsPage
 from meddesk.ui.patients_page import PatientsPage
 from meddesk.ui.register_page import RegisterPage
-from meddesk.ui.theme import NAVY
+from meddesk.ui.theme import colors, switch_mode
 from meddesk.ui.users_page import UsersPage
-from meddesk.ui.widgets import button, text_label
+from meddesk.ui.widgets import TwoWeights, button, round_button, text_label
 from meddesk.users import ROLES
+
+
+class UserPicture(QLabel):
+    """The round picture next to the name of the user."""
+
+    def __init__(self):
+        super().__init__()
+        self.apply_colors()
+
+    def apply_colors(self) -> None:
+        self.setPixmap(circle("person", colors["white"], colors["button"], 52, 22))
 
 
 class Workspace(QWidget):
@@ -28,54 +40,53 @@ class Workspace(QWidget):
         self.menu_buttons = []
         self.group = QButtonGroup(self)  # only one can be checked at a time
 
-        navigation = QWidget(objectName="navigation")
-        navigation.setFixedWidth(232)
-        menu = QVBoxLayout(navigation)
-        menu.setContentsMargins(16, 24, 16, 20)
-        menu.setSpacing(6)
-        title = text_label("MedDesk")
-        title.setStyleSheet("font-size: 24px; font-weight: bold; padding-left: 12px;")
-        menu.addWidget(title)
-        menu.addSpacing(14)
+        logo = QLabel()
+        logo.setPixmap(pixmap("logo", "", 44))
+        name = TwoWeights(23, 700, 400)
+        name.setWordWrap(False)
+        name.show_parts("Med", "Desk", space="")
+        menu = QFrame(objectName="menu")
+        items = QHBoxLayout(menu)
+        items.setContentsMargins(4, 4, 4, 4)
+        items.setSpacing(4)
         for text, picture, page in self.build_pages(user["role"]):
             self.pages.addWidget(page)
-            item = button(text, lambda page=page: self.open_page(page))
-            set_icon(item, picture, "#DCE8EB", checked_color=NAVY)
+            item = button(text, lambda page=page: self.open_page(page), picture=picture)
             item.setCheckable(True)
             self.group.addButton(item)
-            menu.addWidget(item)
+            items.addWidget(item)
             self.menu_buttons.append(item)
 
-        menu.addStretch()
-        separator = QWidget(objectName="separator")
-        separator.setFixedHeight(1)
-        menu.addWidget(separator)
-        menu.addSpacing(8)
-        name = text_label(user["full_name"])
-        name.setStyleSheet("font-weight: bold;")
         person = QVBoxLayout()
-        person.setContentsMargins(12, 0, 0, 6)
         person.setSpacing(0)
-        person.addWidget(name)
-        person.addWidget(text_label(ROLES[user["role"]], "muted"))
-        menu.addLayout(person)
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        for text, picture, signal in [("Lock", "lock", self.lock),
-                                      ("Log out", "log-out", self.log_out)]:
-            item = button(text, signal.emit)
-            item.setProperty("role", "small")
-            set_icon(item, picture, "#FFFFFF")
-            row.addWidget(item)
-        menu.addLayout(row)
-        menu.addSpacing(4)
-        menu.addWidget(text_label("Demo with invented patients. Not for clinical use.", "muted"))
+        person.addStretch()
+        for text, role in ((user["full_name"], "strong"), (ROLES[user["role"]], "muted")):
+            label = text_label(text, role)
+            label.setWordWrap(False)
+            person.addWidget(label)
+        person.addStretch()
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(logo)
+        top.addSpacing(4)
+        top.addWidget(name)
+        top.addStretch()
+        top.addWidget(menu)
+        top.addStretch()
+        top.addWidget(round_button("Switch between light and dark", "theme", switch_mode))
+        top.addWidget(round_button("Lock the screen", "lock", self.lock.emit))
+        top.addWidget(round_button("Log out", "log_out", self.log_out.emit))
+        top.addSpacing(8)
+        top.addWidget(UserPicture())
+        top.addSpacing(4)
+        top.addLayout(person)
 
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(0)
-        layout.addWidget(navigation)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(36, 18, 36, 14)
+        layout.setSpacing(12)
+        layout.addLayout(top)
         layout.addWidget(self.pages, 1)
+        layout.addWidget(text_label("Demo with invented patients. Not for clinical use.", "muted"))
         self.open_page(self.pages.widget(0))
 
     def build_pages(self, role: str) -> list[tuple[str, str, QWidget]]:
@@ -84,23 +95,24 @@ class Workspace(QWidget):
         self.hl7_page = None
         if role == "reception":
             self.patients_page = PatientsPage()
+            self.patients_page.register.connect(lambda: self.open_page(self.register_page))
             self.register_page = RegisterPage()
             self.register_page.registered.connect(self.open_patient)
             self.fhir_page = FhirPage()
             self.fhir_page.imported.connect(self.open_patient)
             self.hl7_page = Hl7Page()
             self.hl7_page.opened.connect(self.open_patient)
-            return [("Patients", "people", self.patients_page),
-                    ("Register patient", "add-person", self.register_page),
-                    ("FHIR server", "server", self.fhir_page),
-                    ("HL7 messages", "message", self.hl7_page)]
+            return [("Patients", "patients", self.patients_page),
+                    ("Register patient", "add_person", self.register_page),
+                    ("FHIR server", "fhir_server", self.fhir_page),
+                    ("HL7", "message", self.hl7_page)]
         if role == "doctor":
-            self.patients_page = PatientsPage("My patients")
-            return [("My patients", "people", self.patients_page)]
+            self.patients_page = PatientsPage("Doctor", "My patients")
+            return [("My patients", "patients", self.patients_page)]
         if role == "patient":
             return [("My appointments", "calendar", MyAppointmentsPage())]
         if role == "admin":
-            return [("Users", "key", UsersPage()), ("Audit log", "log", AuditPage())]
+            return [("Users", "users_key", UsersPage()), ("Audit log", "document", AuditPage())]
         raise ValueError(f"No pages for the role {role}")
 
     def open_page(self, page: QWidget) -> None:

@@ -22,8 +22,8 @@ from meddesk.patients import GENDERS, allergy_summary, get_patient
 FONT_FOLDER = Path(__file__).parent / "ui" / "fonts"
 NOT_CLINICAL = "Demo with invented patients. Not for clinical use."
 
-NORMAL = ParagraphStyle("normal", fontName="Atkinson", fontSize=10.5, leading=15)
-BOLD = ParagraphStyle("bold", parent=NORMAL, fontName="Atkinson-Bold")
+NORMAL = ParagraphStyle("normal", fontName="Figtree", fontSize=10.5, leading=15)
+BOLD = ParagraphStyle("bold", parent=NORMAL, fontName="Figtree-Bold")
 TITLE = ParagraphStyle("title", parent=BOLD, fontSize=20, leading=26)
 HEADING = ParagraphStyle("heading", parent=BOLD, fontSize=13, leading=18,
                          spaceBefore=14, spaceAfter=4)
@@ -58,8 +58,8 @@ def export_patient_pdf(patient_id: int) -> Path:
     if patient is None:
         raise ValueError(f"Patient {patient_id} does not exist.")
 
-    pdfmetrics.registerFont(TTFont("Atkinson", FONT_FOLDER / "AtkinsonHyperlegible-Regular.ttf"))
-    pdfmetrics.registerFont(TTFont("Atkinson-Bold", FONT_FOLDER / "AtkinsonHyperlegible-Bold.ttf"))
+    pdfmetrics.registerFont(TTFont("Figtree", FONT_FOLDER / "Figtree-Regular.ttf"))
+    pdfmetrics.registerFont(TTFont("Figtree-Bold", FONT_FOLDER / "Figtree-Bold.ttf"))
 
     name = f"{patient['first_name']} {patient['last_name']}"
     birth_date = date.fromisoformat(patient["birth_date"])
@@ -107,7 +107,7 @@ def export_patient_pdf(patient_id: int) -> Path:
     def draw_page_frame(canvas, document) -> None:
         """Repeat who this is on every page, because pages get separated."""
         canvas.saveState()
-        canvas.setFont("Atkinson", 9)
+        canvas.setFont("Figtree", 9)
         # A Paragraph wraps long text. drawString would run off the page.
         small = ParagraphStyle("small", parent=NORMAL, fontSize=9, leading=12)
         header = paragraph(f"{identity}. {allergies}".replace("\n", " "), small)

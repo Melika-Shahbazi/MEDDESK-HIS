@@ -7,14 +7,14 @@ from datetime import date, timedelta
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")  # no window on the screen
 
 import pytest
-from PySide6.QtCore import QEventLoop, QTimer
+from PySide6.QtCore import QEventLoop, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from meddesk.clock import age_on, clinic_today, display_date
 from meddesk.appointments import list_appointments
 from meddesk.database import connect
-from meddesk.patients import get_patient, search_patients
-from meddesk.ui import booking_dialog, edit_dialog, fhir_page, hl7_page, main_window, patients_page, register_page, users_page
+from meddesk.patients import get_patient, look_alikes, search_patients
+from meddesk.ui import booking_dialog, edit_dialog, fhir_page, hl7_page, main_window, patients_page, register_page, theme, users_page
 from meddesk.ui.workspace import Workspace
 from meddesk.ui.theme import apply_theme
 from meddesk.users import log_in
@@ -96,9 +96,9 @@ def test_wristband_identifies_the_patient(window, row, name, allergies):
     page.list.setCurrentRow(row)
     band = page.wristband
     assert band.isVisible()
-    assert band.name.text() == name
-    assert band.number.text() == f"Patient ID {row + 1}"
-    assert "19" in band.birth.text() and "years" in band.birth.text()
+    assert band.name.plain == name
+    assert band.number.plain == f"Patient ID {row + 1}"
+    assert "19" in band.birth.plain and "years" in band.birth.plain
     assert band.allergies.text() == allergies
 
 
@@ -109,12 +109,95 @@ def test_list_search_and_empty_states(window):
     page.list.setCurrentRow(0)
     page.search.setText("DEMOBIR")
     assert page.list.count() == 2
-    assert page.wristband.name.text() == "Alma Demobirch"  # selection is kept
+    assert page.wristband.name.plain == "Alma Demobirch"  # selection is kept
     page.search.setText("20")
     assert page.list.count() == 1
     page.search.setText("nobody")
-    assert "No patient matches" in page.count.text()
+    assert "No patient matches" in page.nobody_text.text()
     assert not page.wristband.isVisible()  # never the details of a hidden row
+
+
+def test_similar_names_are_marked(window):
+    page = window.patients_page
+    notes = {page.list.item(row).data(Qt.ItemDataRole.UserRole): page.list.item(row).text()
+             for row in range(page.list.count())}
+    assert {number for number, text in notes.items() if "check ID" in text} == {1, 2}
+    page.search.setText("Demobirch")  # also when the search hides the other one
+    assert "check ID" in page.list.item(0).text()
+
+
+@pytest.mark.parametrize("one, two, alike", [
+    (("Ann", "Smith"), ("ann", "Smith "), True), (("Ann", "Smith"), ("Ann", "Smyth"), True),
+    (("Anna", "Smith"), ("Bella", "Smith"), False), (("Marie", "Dubois"), ("Maria", "Dubois"), True),
+    (("Ann", "Smith"), ("Ann", "Jones"), False), (("Ann", "Smith"), ("Bob", "Smith"), False),
+])
+def test_rule_for_similar_names(one, two, alike):
+    people = [{"patient_id": number, "first_name": name[0], "last_name": name[1]}
+              for number, name in enumerate((one, two))]
+    assert look_alikes(people) == ({0, 1} if alike else set())
+
+
+def picture_when_settled(widget):
+    for _ in range(5):  # Qt may need a few rounds to place everything
+        QApplication.processEvents()
+    return widget.grab().toImage()
+
+
+def test_dark_mode_changes_every_part_and_back(window):
+    window.patients_page.list.setCurrentRow(0)
+    window.patients_page.edit_button.setFocus()  # not the search: its cursor blinks
+    before = picture_when_settled(window)
+    theme.switch_mode()
+    try:
+        dark = picture_when_settled(window)
+        assert dark.pixelColor(2, 2).name().upper() == theme.DARK["bg"]
+    finally:
+        theme.switch_mode()
+    assert picture_when_settled(window) == before  # nothing keeps a dark color
+
+
+def test_nothing_is_cut_in_the_smallest_window(application, people):
+    app = main_window.MainWindow()
+    log_in("reception", people["reception"])
+    app.open_workspace()
+    app.show()
+    app.resize(app.minimumSize())
+    app.workspace.patients_page.list.setCurrentRow(0)
+    QApplication.processEvents()
+    page = app.workspace.patients_page
+    assert app.width() == app.minimumSize().width()
+    for item in [*app.workspace.menu_buttons, page.book_button, page.send_button]:
+        assert item.width() >= item.sizeHint().width(), item.text()
+    assert page.wristband.allergies.isVisible()
+    app.close()
+
+
+@pytest.mark.parametrize("last_name, allergies", [
+    ("Demobirch", 14), ("Demo-" * 8 + "Birch", 1), ("Demo-" * 8 + "Birch", 14)])
+def test_name_and_allergies_are_never_cut(application, people, last_name, allergies):
+    with closing(connect()) as connection, connection:
+        connection.execute(
+            "UPDATE patient SET last_name = ?, allergy_status = 'recorded', allergies = ?"
+            " WHERE patient_id = 1",
+            (last_name, "\n".join(f"Invented allergy {n}" for n in range(allergies))))
+    app = main_window.MainWindow()
+    log_in("reception", people["reception"])
+    app.open_workspace()
+    app.show()
+    app.resize(app.minimumSize())
+    app.workspace.patients_page.list.setCurrentRow(0)
+    for _ in range(3):
+        QApplication.processEvents()
+    band = app.workspace.patients_page.wristband
+    for label in (band.name, band.allergies.label):
+        assert label.height() >= label.heightForWidth(label.width())
+        inside = label.parentWidget()
+        assert label.geometry().bottom() <= inside.height()
+    assert band.name.geometry().bottom() <= band.birth.geometry().top()
+    assert band.allergies.geometry().bottom() <= band.height()
+    bottom = band.mapTo(app, band.rect().bottomLeft()).y()
+    assert bottom < app.height()
+    app.close()
 
 
 def test_search_and_import(window, answers):
@@ -128,7 +211,7 @@ def test_search_and_import(window, answers):
     # The window now shows the new patient, and says what is missing.
     band = window.patients_page.wristband
     assert window.pages.currentWidget() is window.patients_page
-    assert band.name.text() == "Alba Mia Demoimport"
+    assert band.name.plain == "Alba Mia Demoimport"
     assert band.allergies.text() == "Allergies not recorded"
     assert "ask the patient" in window.patients_page.message.text()
 
@@ -181,7 +264,7 @@ def test_send_names_the_patient_and_saves_the_link(window, answers, server):
     wait_for(lambda: "is now on the server" in page.message.text())
     assert "Send Alma Demobirch, born 05 Apr 1990, ID 1" in answers[0][0]
     assert page.message.text() == "Alma Demobirch is now on the server, with id new-2."
-    assert page.wristband.name.text() == "Celia Demostone"
+    assert page.wristband.name.plain == "Celia Demostone"
     assert server.patients["new-2"]["name"][0]["family"] == "Demobirch"
 
 
@@ -200,7 +283,7 @@ def test_names_are_shown_as_plain_text(window, server, answers):
     wait_for(lambda: len(search_patients()) == 21)
     assert get_patient(21)["last_name"] == "<b>Demo</b>"
     label = window.patients_page.wristband.name
-    assert label.textFormat().name == "PlainText"
+    assert "&lt;b&gt;Demo" in label.text()  # shown as text, not used as formatting
 
 
 def test_empty_database_explains_what_to_do(window):
@@ -208,7 +291,7 @@ def test_empty_database_explains_what_to_do(window):
         connection.execute("PRAGMA foreign_keys = OFF")
         connection.execute("DELETE FROM patient")
     window.patients_page.refresh()
-    assert "No patients yet" in window.patients_page.count.text()
+    assert "No patients yet" in window.patients_page.nobody_text.text()
 
 
 def test_controls_are_large_enough_and_have_names(window):
@@ -251,7 +334,7 @@ def test_register_a_patient(window):
         "phone": "+00 9", "doctor_name": "Bruno Demonerve", "blood_type": "O-",
         "notes": "Line 1", "allergies": "Latex\nAspirin", "email": None}
     assert window.pages.currentWidget() is window.patients_page
-    assert window.patients_page.wristband.name.text() == "Tara Demotest"
+    assert window.patients_page.wristband.name.plain == "Tara Demotest"
     # The next patient starts with an empty form.
     assert page.form.fields["first_name"].control.text() == ""
     assert page.form.fields["allergies"].control.value() == "not_recorded"
@@ -341,16 +424,15 @@ def test_cancel_an_appointment(window, answers):
     patient_id = next(p["patient_id"] for p in search_patients() if any(
         a["status"] == "booked" for a in list_appointments(p["patient_id"])))
     page.show_patient(patient_id, "")
-    page.tabs.setCurrentWidget(page.appointments_tab)
     QApplication.processEvents()  # Qt shows new rows a moment later
-    buttons = [b for b in page.appointments_tab.findChildren(QPushButton) if b.isVisible()]
+    buttons = [b for b in page.appointments_area.findChildren(QPushButton) if b.isVisible()]
     open_before = [a for a in list_appointments(patient_id) if a["status"] in ("booked", "pending")]
     assert len(buttons) == len(open_before)
     buttons[0].click()
     changed = [a for a in list_appointments(patient_id)
                if a["appointment_id"] == open_before[0]["appointment_id"]][0]
     assert changed["status"] == "cancelled"
-    assert page.wristband.name.text() in answers[0][0]
+    assert page.wristband.name.plain in answers[0][0]
     assert "Cancelled for" in page.message.text()
 
 

@@ -5,29 +5,30 @@ of their role; the functions behind them check the role again.
 """
 from datetime import date
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLineEdit, QScrollArea, QTabWidget,
+from PySide6.QtWidgets import (QDialog, QGridLayout, QHBoxLayout, QLineEdit, QScrollArea, QTabWidget,
                                QVBoxLayout, QWidget)
 
 from meddesk.access import may
-from meddesk.appointments import (OPEN_STATUSES, STATUSES, cancel_appointment,
-                                  list_appointments)
+from meddesk.appointments import OPEN_STATUSES, cancel_appointment, list_appointments
 from meddesk.clock import display_date, display_time
 from meddesk.config import fhir_server, hl7_destination
 from meddesk.fhir_transfer import check_can_send, send_demo_patient
 from meddesk.hl7_inbox import check_can_send_hl7, last_sent, send_patient
 from meddesk.notes import add_note, list_notes
-from meddesk.patients import GENDERS, get_patient, link_for_patient, search_patients
+from meddesk.patients import (GENDERS, get_patient, link_for_patient, look_alikes,
+                              search_patients)
 from meddesk.pdf_export import export_patient_pdf
 from meddesk.scans import list_scans, load_scan
 from meddesk.ui.background import BackgroundTask
+from meddesk.ui.cards import ActionButton, DetailTile, appointment_card
 from meddesk.ui.booking_dialog import BookingDialog
 from meddesk.ui.edit_dialog import EditDialog
 from meddesk.ui.form import Field, TextArea
 from meddesk.ui.scan_dialog import ScanDialog
-from meddesk.ui.widgets import (Message, PersonList, Wristband, button, card, confirm, status,
-                                text_label)
+from meddesk.ui.widgets import (Message, PersonList, TwoWeights, Wristband, button, card,
+                                confirm, text_label)
 
 # How each appointment status looks
 STATUS_KINDS = {"pending": "warning", "booked": "info", "fulfilled": "ok",
@@ -42,11 +43,12 @@ def scrolling_tab() -> tuple[QScrollArea, QVBoxLayout]:
     """Create a tab that scrolls. Return it with the layout to fill."""
     content = QWidget()
     layout = QVBoxLayout(content)
-    layout.setContentsMargins(0, 16, 12, 4)
+    layout.setContentsMargins(0, 0, 6, 4)
     layout.setSpacing(12)
     area = QScrollArea()
     area.setWidgetResizable(True)
     area.setWidget(content)
+    area.setMinimumHeight(1)  # in a low window this gives way, never the wristband
     return area, layout
 
 
@@ -60,76 +62,130 @@ def empty_layout(layout) -> None:
 
 
 class PatientsPage(QWidget):
-    def __init__(self, title: str = "Patients"):
+    register = Signal()  # the reception wants to register somebody
+
+    def __init__(self, area: str = "Reception", title: str = "Patients"):
+        """area is the light first word of the heading."""
         super().__init__()
         self.patient = None  # the patient on the screen
         self.task = None     # the background work, if any
         self.drafts = {}     # patient number -> note that is not saved yet
 
-        # Left: search and list
+        # Top: heading, search, and the button for a new patient
+        heading = TwoWeights(38, 300, 700)
+        heading.setWordWrap(False)
+        heading.show_parts(area, title)
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
+        self.search.setMaximumWidth(342)
         self.search.textChanged.connect(lambda _text: self.refresh())
-        search_label = text_label("&Search by name or patient ID", "label")
+        search_label = text_label("&Search name or ID", "label")
         search_label.setTextFormat(Qt.TextFormat.AutoText)  # shows & as a shortcut
+        search_label.setWordWrap(False)
         search_label.setBuddy(self.search)
-        self.count = text_label(role="muted")
+        top = QHBoxLayout()
+        top.setSpacing(14)
+        top.addWidget(heading)
+        top.addStretch(1)
+        top.addWidget(search_label)
+        top.addWidget(self.search, 2)
+        if may("register patient"):
+            top.addWidget(button("Register patient", self.register.emit, primary=True,
+                                 picture="add_person"))
+
+        # Left: the list
+        self.count = text_label(role="heading")
+        self.nobody, nobody_layout = card()  # shown when the list is empty
+        self.nobody_text = text_label()
+        nobody_layout.addWidget(self.nobody_text)
+        self.nobody.hide()
         self.list = PersonList("Patients")
         self.list.itemSelectionChanged.connect(self.show_selected)
-
         left = QVBoxLayout()
-        left.setSpacing(8)  # otherwise it takes the wide spacing of the page
-        left.addWidget(text_label(title, "title"))
-        left.addWidget(search_label)
-        left.addWidget(self.search)
+        left.setSpacing(8)
         left.addWidget(self.count)
+        left.addWidget(self.nobody)
         left.addWidget(self.list, 1)
 
-        # Right: the wristband and the actions stay in place, the tabs scroll
+        # Middle: the wristband and the actions stay in place, the rest scrolls
         self.message = Message()
         self.wristband = Wristband()
-        self.empty = text_label("Select a patient in the list.", "muted")
+        self.empty, empty_layout_ = card()
+        empty_layout_.addWidget(text_label("Select a patient in the list."))
         self.actions = QWidget()
-        action_rows = QVBoxLayout(self.actions)  # two rows leave room for the list
-        action_rows.setContentsMargins(0, 0, 0, 0)
-        action_rows.setSpacing(8)
-        first_row, second_row = QHBoxLayout(), QHBoxLayout()
-        action_rows.addLayout(first_row)
-        action_rows.addLayout(second_row)
-        self.book_button = button("Book appointment", self.book, primary=True, picture="calendar")
-        self.edit_button = button("Edit", self.edit, picture="edit")
-        self.pdf_button = button("Save PDF", self.save_pdf, picture="save")
-        self.send_button = button("Send to FHIR server", self.send, picture="server")
-        self.hl7_button = button("Send HL7 message", self.send_hl7, picture="message")
-        for row, item, action in [
-                (first_row, self.book_button, "book appointment"),
-                (first_row, self.edit_button, "edit patient"),
-                (first_row, self.pdf_button, "save PDF"),
-                (second_row, self.send_button, "use FHIR server"),
-                (second_row, self.hl7_button, "use HL7")]:
-            row.addWidget(item)
+        action_row = QHBoxLayout(self.actions)
+        action_row.setContentsMargins(0, 0, 0, 0)
+        action_row.setSpacing(8)
+        self.book_button = ActionButton("Book appointment", "calendar", self.book, primary=True)
+        self.edit_button = ActionButton("Edit details", "edit", self.edit)
+        self.pdf_button = ActionButton("Save PDF", "download_pdf", self.save_pdf)
+        self.send_button = ActionButton("Send to FHIR", "fhir_server", self.send)
+        self.hl7_button = ActionButton("Send HL7", "message", self.send_hl7)
+        for item, action in [(self.book_button, "book appointment"),
+                             (self.edit_button, "edit patient"), (self.pdf_button, "save PDF"),
+                             (self.send_button, "use FHIR server"), (self.hl7_button, "use HL7")]:
+            action_row.addWidget(item)
             item.setVisible(may(action))
-        first_row.addStretch()
-        second_row.addStretch()
+        if not may("edit patient"):  # only one button is left: keep it at the side
+            action_row.addStretch(6)
 
-        self.tabs = QTabWidget()
-        self.tabs.setAccessibleName("Patient details")
-        overview, overview_layout = scrolling_tab()
-        self.cards = QHBoxLayout()
-        self.cards.setSpacing(16)
-        overview_layout.addLayout(self.cards)
-        overview_layout.addStretch()
-        self.tabs.addTab(overview, "Overview")
-        self.appointments_tab, appointments_layout = scrolling_tab()
+        self.details_area, details_layout = scrolling_tab()
+        self.details = QGridLayout()  # two columns of facts
+        self.details.setSpacing(8)
+        self.details.setColumnStretch(0, 1)
+        self.details.setColumnStretch(1, 1)
+        details_layout.addLayout(self.details)
+        details_layout.addStretch()
+        self.appointments_area, appointments_layout = scrolling_tab()
         self.appointments = QVBoxLayout()  # one card per appointment
-        self.appointments.setSpacing(10)
+        self.appointments.setSpacing(12)
         appointments_layout.addLayout(self.appointments)
         appointments_layout.addStretch()
-        self.tabs.addTab(self.appointments_tab, "Appointments")
-        self.note = None
-        if may("read notes"):
-            self.tabs.addTab(self.build_notes_tab(), "Clinical notes")
-        self.scans_tab = None
+
+        middle = QVBoxLayout()
+        middle.setSpacing(14)
+        middle.addWidget(self.wristband)
+        middle.addWidget(self.actions)
+        middle.addWidget(self.message)
+        middle.addWidget(self.empty)
+        columns = QHBoxLayout()
+        columns.setSpacing(24)
+        columns.addLayout(left, 347)
+        columns.addLayout(middle, 599)
+        self.note = self.scans_tab = self.tabs = None
+        if may("read notes"):  # doctors: one part at a time, in tabs
+            self.build_tabs()
+            self.parts = self.tabs
+            middle.addWidget(self.tabs, 1)
+            columns.setStretch(1, 997)
+        else:                  # reception: everything side by side
+            self.parts = self.details_area
+            middle.addWidget(self.details_area, 1)
+            self.right = QWidget()
+            policy = self.right.sizePolicy()
+            policy.setRetainSizeWhenHidden(True)  # the other columns stay where they are
+            self.right.setSizePolicy(policy)
+            right = QVBoxLayout(self.right)
+            right.setContentsMargins(0, 0, 0, 0)
+            right.setSpacing(12)
+            right.addWidget(text_label("Appointments", "heading"))
+            right.addWidget(self.appointments_area, 1)
+            columns.addWidget(self.right, 374)
+        middle.addStretch()
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        layout.addLayout(top)
+        layout.addLayout(columns, 1)
+        self.refresh()
+
+    def build_tabs(self) -> None:
+        self.tabs = QTabWidget()
+        self.tabs.setAccessibleName("Patient details")
+        self.tabs.addTab(self.details_area, "Overview")
+        self.tabs.addTab(self.appointments_area, "Appointments")
+        self.tabs.addTab(self.build_notes_tab(), "Clinical notes")
         if may("read scans"):
             self.scans_tab, scans_layout = scrolling_tab()
             self.scans = QVBoxLayout()  # one card per scan
@@ -137,22 +193,6 @@ class PatientsPage(QWidget):
             scans_layout.addLayout(self.scans)
             scans_layout.addStretch()
             self.tabs.addTab(self.scans_tab, "Scans")
-
-        right = QVBoxLayout()
-        right.setSpacing(12)
-        right.addWidget(self.wristband)
-        right.addWidget(self.message)
-        right.addWidget(self.actions)
-        right.addWidget(self.empty)
-        right.addWidget(self.tabs, 1)
-        right.addStretch()
-
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(28, 24, 28, 24)
-        layout.setSpacing(28)
-        layout.addLayout(left, 2)
-        layout.addLayout(right, 4)
-        self.refresh()
 
     def build_notes_tab(self) -> QWidget:
         """Create the tab for doctors: write a note, and read the earlier ones."""
@@ -173,7 +213,9 @@ class PatientsPage(QWidget):
     def refresh(self) -> None:
         """Fill the list again, and keep the selected patient if possible."""
         selected = self.patient["patient_id"] if self.patient else None
+        everybody = search_patients()
         patients = search_patients(self.search.text())
+        confusing = look_alikes(everybody)  # also when the search hides the other one
 
         self.list.blockSignals(True)  # do not react while the list is filled
         self.list.clear()
@@ -181,21 +223,23 @@ class PatientsPage(QWidget):
             born = display_date(date.fromisoformat(patient["birth_date"]))
             item = self.list.add_person(
                 patient["patient_id"], f"{patient['last_name']}, {patient['first_name']}",
-                f"Born {born}", f"ID {patient['patient_id']}")
+                f"Born {born}", f"ID {patient['patient_id']}",
+                "Similar name, check ID" if patient["patient_id"] in confusing else "")
             if patient["patient_id"] == selected:
                 self.list.setCurrentItem(item)
         self.list.blockSignals(False)
 
-        if patients:
-            self.count.setText(f"{len(patients)} patient{'s' if len(patients) > 1 else ''}")
-        elif self.search.text().strip():
-            self.count.setText("No patient matches. Check the spelling, or clear the search.")
+        total = f"{len(everybody)} patient{'' if len(everybody) == 1 else 's'}"
+        self.count.setText(f"{len(patients)} of {total}" if self.search.text().strip() else total)
+        if self.search.text().strip():
+            self.nobody_text.setText("No patient matches. Check the spelling or search by ID.")
         elif may("register patient"):
-            self.count.setText("No patients yet. Register one, or add invented ones "
-                               "with: python -m meddesk.demo_data")
+            self.nobody_text.setText("No patients yet. Register one, or add invented ones "
+                                     "with: python -m meddesk.demo_data")
         else:
-            self.count.setText("No patients yet. A patient appears here when they are "
-                               "registered with you, or have an appointment with you.")
+            self.nobody_text.setText("No patients yet. A patient appears here when they are "
+                                     "registered with you, or have an appointment with you.")
+        self.nobody.setVisible(not patients)
         self.show_selected()
 
     def show_selected(self) -> None:
@@ -207,8 +251,10 @@ class PatientsPage(QWidget):
             self.keep_draft(previous)
         self.patient = get_patient(number) if number is not None else None
         shown = self.patient is not None
-        for widget in (self.wristband, self.tabs, self.actions):
+        for widget in (self.wristband, self.parts, self.actions):
             widget.setVisible(shown)
+        if self.tabs is None:
+            self.right.setVisible(shown)
         self.empty.setVisible(not shown)
         if shown:
             self.wristband.show_patient(self.patient)
@@ -220,69 +266,56 @@ class PatientsPage(QWidget):
                 self.show_scans()
 
     def show_details(self) -> None:
-        empty_layout(self.cards)
+        """Show the facts about the patient, two in a row."""
+        empty_layout(self.details)
         patient = self.patient
         address = ", ".join(part for part in (
             patient["address"], patient["postcode"], patient["city"]) if part)
+        # A fixed space (U+00A0) keeps a phone number on one line.
         contact = ", ".join(part for part in (
-            patient["contact_name"], patient["contact_relation"], patient["contact_phone"]) if part)
+            patient["contact_name"], patient["contact_relation"],
+            (patient["contact_phone"] or "").replace(" ", "\u00a0")) if part)
         # An invisible space (U+200B) lets a long address continue on the next line.
-        email = (patient["email"] or "").replace("@", "\u200b@")
-        care = [("Doctor", patient["doctor_name"]), ("Insurance", patient["insurance"]),
-                ("Blood type", patient["blood_type"]),
-                ("Notes from the reception", patient["notes"])]
+        email = (patient["email"] or "").replace("@", "@\u200b")
+        facts = [("person", "Gender", GENDERS[patient["gender"]]),
+                 ("general_practice", "Doctor", patient["doctor_name"]),
+                 ("phone", "Phone", patient["phone"]),
+                 ("insurance", "Insurance", patient["insurance"]),
+                 ("email", "Email", email), ("patients", "Contact", contact),
+                 ("address", "Address", address),
+                 ("blood_type", "Blood type", patient["blood_type"])]
         if may("use FHIR server"):
             server_id = link_for_patient(fhir_server(), patient["patient_id"])
-            care.append(("FHIR server", f"Known there with id {server_id}" if server_id
-                         else "Not linked"))
+            facts.append(("fhir_server", "FHIR server", f"Known with id {server_id}" if server_id
+                          else "Not linked"))
         if may("use HL7"):
             sent = last_sent(patient["patient_id"])
-            care.append(("Last HL7 message", f"{display_time(sent['at'])}: {sent['status']}"
-                         if sent else "None sent"))
-        for heading, facts in [
-            ("Personal details", [("Gender", GENDERS[patient["gender"]]),
-                                  ("Phone", patient["phone"]), ("Email", email),
-                                  ("Address", address), ("Emergency contact", contact)]),
-            ("Care", care),
-        ]:
-            frame, layout = card()
-            layout.addWidget(text_label(heading, "heading"))
-            for label, value in facts:
-                pair = QVBoxLayout()
-                pair.setSpacing(0)
-                pair.addWidget(text_label(label, "muted"))
-                pair.addWidget(text_label(value or "Not recorded"))
-                layout.addLayout(pair)
-            layout.addStretch()
-            self.cards.addWidget(frame, 1)
+            facts.append(("message", "Last HL7 message",
+                          f"{display_time(sent['at'])}: {sent['status']}" if sent else "None sent"))
+        for place, fact in enumerate(facts):
+            self.details.addWidget(DetailTile(*fact), place // 2, place % 2)
+        if patient["notes"]:  # free text, so it gets the whole width
+            self.details.addWidget(DetailTile("document", "Notes from the reception",
+                                              patient["notes"]), len(facts), 0, 1, 2)
 
     def show_appointments(self) -> None:
         """Show one card per appointment. Open ones have a Cancel button."""
         empty_layout(self.appointments)
         appointments = list_appointments(self.patient["patient_id"])
-        self.tabs.setTabText(1, f"Appointments ({len(appointments)})")
+        if self.tabs is not None:
+            self.tabs.setTabText(1, f"Appointments ({len(appointments)})")
         for appointment in appointments:
-            frame, layout = card()
-            row = QHBoxLayout()
-            row.setSpacing(12)
-            text = QVBoxLayout()
-            text.setSpacing(2)
-            time = display_time(appointment["start_at"])
-            text.addWidget(text_label(time, "heading"))
-            text.addWidget(text_label(
-                f"{appointment['appointment_type']} with {appointment['doctor_name']}"))
-            row.addLayout(text, 1)
-            row.addWidget(status(STATUS_KINDS[appointment["status"]],
-                                 STATUSES[appointment["status"]]), 0,
-                          Qt.AlignmentFlag.AlignVCenter)
+            cancel = None
             if appointment["status"] in OPEN_STATUSES and may("cancel appointment"):
-                cancel = button("Cancel", lambda a=appointment: self.cancel(a), danger=True)
-                cancel.setAccessibleName(f"Cancel appointment of {time}")
-                row.addWidget(cancel)
-            layout.addLayout(row)
-            self.appointments.addWidget(frame)
+                cancel = button("Cancel", lambda a=appointment: self.cancel(a))
+                cancel.setProperty("role", "on-color")
+                cancel.setAccessibleName(
+                    f"Cancel appointment of {display_time(appointment['start_at'])}")
+            self.appointments.addWidget(appointment_card(appointment, cancel))
         if not appointments:
-            self.appointments.addWidget(text_label("No appointments yet.", "muted"))
+            frame, layout = card()
+            layout.addWidget(text_label("No appointments yet."))
+            self.appointments.addWidget(frame)
 
     def show_notes(self, new_patient: bool) -> None:
         """Show the notes of the patient, and the draft that belongs to them."""
@@ -381,7 +414,6 @@ class PatientsPage(QWidget):
         dialog = BookingDialog(self, self.patient)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.refresh()
-            self.tabs.setCurrentWidget(self.appointments_tab)
             self.message.show_text(
                 "ok", f"Booked for {patient_name(self.patient)}: {dialog.summary()}.")
 

@@ -56,7 +56,7 @@ def test_update_shows_before_and_after(window, answers):
     page.accept_button.click()
     window.open_page(page)
     arrive(page, UPDATE)
-    assert page.wristband.isVisible() and page.wristband.name.text() == "Vera Demovisitor"
+    assert page.wristband.isVisible() and page.wristband.name.plain == "Vera Demovisitor"
     assert "+00 000 00 00 77  →  +00 000 00 00 99" in words(page)
     page.accept_button.click()
     assert window.patients_page.patient["phone"] == "+00 000 00 00 99"
@@ -65,7 +65,7 @@ def test_update_shows_before_and_after(window, answers):
 def test_appointment_and_reject(window, answers):
     page = open_page(window)
     arrive(page, APPOINTMENT)
-    assert page.wristband.name.text() == "Celia Demostone"
+    assert page.wristband.name.plain == "Celia Demostone"
     assert "Ada Demoheart" in words(page) and "Book it on the page" in words(page)
     page.reject_button.click()
     assert "Celia Demostone, born 29 Feb 1972, ID 4" in answers[0][-1]
@@ -85,7 +85,7 @@ def test_send_from_the_patient(window, answers):
     page = open_page(window)
     window.patients_page.list.setCurrentRow(0)
     window.open_page(window.patients_page)
-    name = window.patients_page.wristband.name.text()
+    name = window.patients_page.wristband.name.plain
     window.patients_page.hl7_button.click()
     wait_for(lambda: window.patients_page.task is None)
     assert f"{name} was accepted by" in window.patients_page.message.text()

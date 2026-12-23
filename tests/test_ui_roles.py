@@ -37,11 +37,11 @@ def log_in_as(app, people, username):
 
 def shown_text(widget) -> str:
     QApplication.processEvents()
-    return "\n".join(label.text() for label in widget.findChildren(QLabel) if label.isVisible())
+    return "\n".join(getattr(label, "plain", label.text()) for label in widget.findChildren(QLabel) if label.isVisible())
 
 
 @pytest.mark.parametrize("username, titles", [
-    ("reception", ["Patients", "Register patient", "FHIR server", "HL7 messages"]),
+    ("reception", ["Patients", "Register patient", "FHIR server", "HL7"]),
     ("ada", ["My patients"]),
     ("alma", ["My appointments"]),
     ("admin", ["Users", "Audit log"]),
@@ -107,7 +107,7 @@ def test_lock_after_five_minutes_without_activity(app, people, clock):
     app.lock_page.password.control.setText(people["reception"])
     app.lock_page.submit()
     assert app.is_open()
-    assert workspace.patients_page.wristband.name.text() == "Alma Demobirch"
+    assert workspace.patients_page.wristband.name.plain == "Alma Demobirch"
 
 
 def test_first_key_after_sleep_locks_and_is_not_typed(app, people, clock):
@@ -133,7 +133,7 @@ def test_doctor_writes_a_note(app, people, answers):
     for hidden in (page.book_button, page.edit_button, page.send_button):
         assert hidden.isHidden()
     page.list.setCurrentRow(0)
-    name = page.wristband.name.text()
+    name = page.wristband.name.plain
     number = page.patient["patient_id"]
     page.save_note()
     assert "Write the note first" in page.note.error.text()
@@ -257,14 +257,15 @@ def test_keyboard_focus_is_visible_and_goes_where_the_work_starts(app, people, u
         app.lock_page.password.control.setText(people[username])
         app.lock_page.submit()
         workspace.patients_page.list.setCurrentRow(0)
-        tabs = workspace.patients_page.tabs.tabBar()
+        page = workspace.patients_page
+        tabs = page.tabs.tabBar() if page.tabs else page.edit_button
         tabs.setFocus()
         QApplication.processEvents()
         assert tabs.hasFocus()
         picture = tabs.grab().toImage()
         colors = {picture.pixelColor(x, y).name().upper()
                   for x in range(picture.width()) for y in range(picture.height())}
-        assert theme.FOCUS in colors
+        assert theme.colors["focus"] in colors
 
 
 def test_no_part_of_a_page_opens_as_its_own_window(application, people):
