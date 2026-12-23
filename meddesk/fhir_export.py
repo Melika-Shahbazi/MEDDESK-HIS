@@ -11,6 +11,7 @@ from pathlib import Path
 from meddesk.appointments import list_appointments
 from meddesk.config import data_folder
 from meddesk.database import create_tables
+from meddesk.fhir_validation import fhir_errors
 from meddesk.patients import list_patients
 
 # Says which system gave the number. example.com shows that it is a demo.
@@ -112,13 +113,18 @@ def export_all() -> list[Path]:
     """Write every record to data/fhir/ and return the file paths.
 
     Files of an earlier export are deleted first. Otherwise a removed allergy
-    or patient would stay behind in an old file.
+    or patient would stay behind in an old file. If a resource is not valid
+    FHIR R4, this raises ValueError and changes no file.
     """
     resources = []
     for patient in list_patients():
         resources.append(patient_resource(patient))
         resources.extend(allergy_resources(patient))
     resources.extend(appointment_resource(row) for row in list_appointments())
+
+    errors = [error for resource in resources for error in fhir_errors(resource)]
+    if errors:
+        raise ValueError("Not exported, because of FHIR errors:\n" + "\n".join(errors))
 
     folder = data_folder() / "fhir"
     folder.mkdir(exist_ok=True)
