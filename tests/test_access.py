@@ -4,7 +4,7 @@ from datetime import date, time
 
 import pytest
 
-from meddesk import users
+from meddesk import hl7_inbox, users
 from meddesk.access import (COMMAND_LINE, NotAllowed, audit_entries, end_session,
                             start_session)
 from meddesk.appointments import add_appointment, cancel_appointment, list_appointments
@@ -51,6 +51,13 @@ CALLS = {
     "read_from_server": lambda: read_from_server("1"),
     "import_patient": lambda: import_patient({"id": "1"}),
     "check_can_send": lambda: check_can_send(OTHER),
+    "list_messages": hl7_inbox.list_messages,
+    "review": lambda: hl7_inbox.review(1),
+    "accept": lambda: hl7_inbox.accept(1, {}),
+    "reject": lambda: hl7_inbox.reject(1),
+    "check_can_send_hl7": lambda: hl7_inbox.check_can_send_hl7(OTHER),
+    "send_patient": lambda: hl7_inbox.send_patient(OTHER),
+    "last_sent": lambda: hl7_inbox.last_sent(OTHER),
     "export_all": export_all,
     "export_for_reuse": export_for_reuse,
     "list_users": users.list_users,
@@ -65,7 +72,8 @@ ALLOWED = {
                   "find_same_person", "link_for_patient", "patient_for_link", "save_fhir_link",
                   "list_appointments", "add_appointment", "cancel_appointment", "list_doctors",
                   "export_patient_pdf", "search_server", "read_from_server", "import_patient",
-                  "check_can_send"},
+                  "check_can_send", "list_messages", "review", "accept", "reject",
+                  "check_can_send_hl7", "send_patient", "last_sent"},
     "ada": {"search_patients"},   # OTHER is not Ada's patient
     "alma": {"search_patients"},  # OTHER is not Alma
     "admin": {"list_doctors", "list_users", "add_user", "set_active", "reset_password",

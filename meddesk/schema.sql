@@ -181,3 +181,28 @@ CREATE TABLE IF NOT EXISTS scan (
     taken_on    TEXT NOT NULL CHECK (taken_on IS date(taken_on))
 );
 CREATE INDEX IF NOT EXISTS scan_by_patient ON scan (patient_id);
+
+-- HL7 v2 messages, received and sent, with their full text.
+CREATE TABLE IF NOT EXISTS hl7_message (
+    message_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    direction  TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+    at         TEXT NOT NULL,
+    peer       TEXT NOT NULL,  -- the sender, or the address it was sent to
+    control_id TEXT NOT NULL,  -- MSH-10, chosen by the sender
+    event      TEXT NOT NULL,  -- such as ADT^A28
+    status     TEXT NOT NULL CHECK (status IN (
+                   'waiting', 'accepted', 'rejected',           -- received
+                   'sending', 'sent', 'refused', 'no answer')), -- sent
+    patient_id INTEGER REFERENCES patient (patient_id),
+    text       TEXT NOT NULL,
+    -- A sender that got no reply sends the same message again: keep it once.
+    UNIQUE (direction, peer, control_id)
+);
+
+-- Which patient is which number in another system.
+CREATE TABLE IF NOT EXISTS hl7_link (
+    source     TEXT NOT NULL,  -- who gave the number (PID-3, component 4)
+    source_id  TEXT NOT NULL,
+    patient_id INTEGER NOT NULL REFERENCES patient (patient_id),
+    PRIMARY KEY (source, source_id)
+);

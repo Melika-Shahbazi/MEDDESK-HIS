@@ -12,7 +12,7 @@ from meddesk.database import connect
 # role -> what it may do. What is not listed is refused.
 PERMISSIONS = {
     "reception": {"read patient", "register patient", "edit patient", "read appointments",
-                  "book appointment", "cancel appointment", "save PDF", "use FHIR server",
+                  "book appointment", "cancel appointment", "save PDF", "use FHIR server", "use HL7",
                   "list doctors"},
     "doctor": {"read patient", "read appointments", "read notes", "write note", "save PDF",
                "read scans"},
@@ -23,6 +23,10 @@ PERMISSIONS = {
 # also open the database file, so refusing something here would protect nothing.
 COMMAND_LINE = {"user_id": None, "username": "command line", "role": "command line"}
 PERMISSIONS["command line"] = set.union(*PERMISSIONS.values()) | {"export everything"}
+
+
+# Messages arrive when nobody asked for them. This name is only for the log.
+HL7_RECEIVER = {"user_id": None, "username": "HL7 receiver"}
 
 
 class NotAllowed(ValueError):

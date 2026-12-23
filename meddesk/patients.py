@@ -108,19 +108,32 @@ def add_patient(data: dict, fhir_link: tuple[str, str] | None = None) -> int:
     """
     require("register patient")
     with closing(connect()) as connection, connection:
-        values = checked_values(connection, data)
-        columns = ", ".join(values)  # fixed names from this file, never user text
-        marks = ", ".join("?" for _ in values)
-        # The database gives the next free number: it holds no personal data.
-        cursor = connection.execute(
-            f"INSERT INTO patient ({columns}) VALUES ({marks})", tuple(values.values()))
+        patient_id = insert_patient(connection, data, "from FHIR server" if fhir_link else None)
         if fhir_link is not None:
             connection.execute(
                 "INSERT INTO fhir_link (server, server_id, patient_id) VALUES (?, ?, ?)",
-                (*fhir_link, cursor.lastrowid))
-        record(connection, "Registered patient", cursor.lastrowid,
-               "from FHIR server" if fhir_link else None)
-        return cursor.lastrowid
+                (*fhir_link, patient_id))
+        return patient_id
+
+
+def insert_patient(connection, data: dict, detail: str | None = None) -> int:
+    """Save a new patient in the caller's transaction. The caller checks the role."""
+    values = checked_values(connection, data)
+    columns = ", ".join(values)  # fixed names from this file, never user text
+    marks = ", ".join("?" for _ in values)
+    # The database gives the next free number: it holds no personal data.
+    cursor = connection.execute(
+        f"INSERT INTO patient ({columns}) VALUES ({marks})", tuple(values.values()))
+    record(connection, "Registered patient", cursor.lastrowid, detail)
+    return cursor.lastrowid
+
+
+def patient_data(patient: dict) -> dict:
+    """Turn a saved patient back into the data of a form."""
+    data = {field: patient[field] for field in KNOWN_FIELDS}
+    data["birth_date"] = date.fromisoformat(patient["birth_date"])
+    data["allergies"] = (patient["allergies"] or "").splitlines()
+    return data
 
 
 def changed_fields(patient: dict, data: dict) -> dict[str, tuple]:
@@ -138,18 +151,23 @@ def update_patient(patient_id: int, data: dict) -> None:
     """
     require("edit patient", patient_id)
     with closing(connect()) as connection, connection:
-        row = connection.execute(
-            "SELECT * FROM patient WHERE patient_id = ?", (patient_id,)).fetchone()
-        if row is None:
-            raise ValueError(f"Patient {patient_id} does not exist.")
-        values = checked_values(connection, data)
-        changed = [field for field, value in values.items() if row[field] != value]
-        if not changed:
-            return
-        columns = ", ".join(f"{field} = ?" for field in changed)  # fixed names from this file
-        connection.execute(f"UPDATE patient SET {columns} WHERE patient_id = ?",
-                           (*(values[field] for field in changed), patient_id))
-        record(connection, "Edited patient", patient_id, ", ".join(changed))
+        change_patient(connection, patient_id, data)
+
+
+def change_patient(connection, patient_id: int, data: dict, detail: str = "") -> None:
+    """Save changes in the caller's transaction. The caller checks the role."""
+    row = connection.execute(
+        "SELECT * FROM patient WHERE patient_id = ?", (patient_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"Patient {patient_id} does not exist.")
+    values = checked_values(connection, data)
+    changed = [field for field, value in values.items() if row[field] != value]
+    if not changed:
+        return
+    columns = ", ".join(f"{field} = ?" for field in changed)  # fixed names from this file
+    connection.execute(f"UPDATE patient SET {columns} WHERE patient_id = ?",
+                       (*(values[field] for field in changed), patient_id))
+    record(connection, "Edited patient", patient_id, detail + ", ".join(changed))
 
 
 def save_fhir_link(server: str, server_id: str, patient_id: int) -> None:

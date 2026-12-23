@@ -1,4 +1,5 @@
 """Shared test setup."""
+import socket
 from contextlib import closing
 
 import pytest
@@ -16,6 +17,16 @@ def temporary_data_folder(tmp_path, monkeypatch):
     """Give every test its own empty data folder, never the real one."""
     monkeypatch.setenv("MEDDESK_DATA", str(tmp_path))
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def hl7_ports(monkeypatch):
+    """A free port for HL7, so that tests never talk to a running MedDesk."""
+    with socket.create_server(("127.0.0.1", 0)) as free:
+        port = free.getsockname()[1]
+    monkeypatch.setenv("MEDDESK_HL7_PORT", str(port))
+    monkeypatch.delenv("MEDDESK_HL7_SEND_TO", raising=False)
+    return port
 
 
 @pytest.fixture(autouse=True)
