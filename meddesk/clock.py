@@ -12,3 +12,8 @@ def clinic_timestamp(day: date, at: time) -> str:
     """
     moment = datetime.combine(day, at, tzinfo=CLINIC_TIME_ZONE)
     return moment.isoformat(timespec="seconds")
+
+
+def clinic_today() -> date:
+    """Return today's date at the clinic, wherever the computer is."""
+    return datetime.now(CLINIC_TIME_ZONE).date()
