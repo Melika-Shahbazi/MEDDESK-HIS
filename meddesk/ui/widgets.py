@@ -6,6 +6,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
 
 from meddesk.clock import age_on, clinic_today, display_date
+from meddesk.patients import allergy_summary
 from meddesk.ui.theme import NAVY, PAPER, STATUS, SURFACE
 
 
@@ -53,13 +54,8 @@ class Message(QLabel):
         self.hide()
 
 
-def allergy_text(patient: dict) -> tuple[str, str]:
-    """Return the kind of message and the text for the three allergy states."""
-    if patient["allergy_status"] == "recorded":
-        return "alert", "Allergies: " + ", ".join(patient["allergies"].splitlines())
-    if patient["allergy_status"] == "none_known":
-        return "ok", "No known allergies"
-    return "warning", "Allergies not recorded"
+# How serious each allergy state looks on the wristband
+ALLERGY_KINDS = {"recorded": "alert", "none_known": "ok", "not_recorded": "warning"}
 
 
 class Wristband(QFrame):
@@ -97,7 +93,8 @@ class Wristband(QFrame):
         self.name.setText(f"{patient['first_name']} {patient['last_name']}")
         self.birth.setText(f"Born {display_date(birth_date)} ({age} years)")
         self.number.setText(f"Patient ID {patient['patient_id']}")
-        self.allergies.show_text(*allergy_text(patient))
+        self.allergies.show_text(ALLERGY_KINDS[patient["allergy_status"]],
+                                 allergy_summary(patient))
 
     def paintEvent(self, _event) -> None:  # Qt calls this to draw the frame
         painter = QPainter(self)

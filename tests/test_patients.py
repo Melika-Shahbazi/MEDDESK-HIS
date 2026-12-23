@@ -3,8 +3,8 @@ from datetime import date, timedelta
 
 import pytest
 
-from meddesk.clock import clinic_today
-from meddesk.patients import add_patient, get_patient, list_patients
+from meddesk.clock import clinic_today, parse_date
+from meddesk.patients import add_patient, get_patient, list_patients, patient_errors
 
 PERSON = {"first_name": "Alma", "last_name": "Demobirch",
           "birth_date": date(1990, 4, 5), "gender": "female"}
@@ -39,6 +39,7 @@ def test_allergies_are_saved(database):
     ({"first_name": " "}, "first name"),
     ({"birth_date": None}, "birth date"),
     ({"birth_date": clinic_today() + timedelta(days=2)}, "future"),
+    ({"birth_date": date(1890, 4, 5)}, "before 1900"),
     ({"gender": "Prefer not to say"}, "gender"),
     ({"allergy_status": "recorded"}, "at least one allergy"),
     ({"allergy_status": "none_known", "allergies": ["Latex"]}, "Allergies are listed"),
@@ -54,3 +55,20 @@ def test_wrong_input_is_explained_and_not_saved(database, change, message):
 
 def test_missing_patient_gives_none(database):
     assert get_patient(999) is None
+
+
+def test_every_problem_is_reported_with_its_field():
+    assert set(patient_errors({})) == {"first_name", "last_name", "birth_date", "gender"}
+    assert patient_errors(PERSON) == {}
+
+
+@pytest.mark.parametrize("text", [
+    "05 04 1990", "5/4/1990", " 05.04.1990 ", "05-04-1990", "05 Apr 1990", "5 apr 1990"])
+def test_typed_dates_are_day_month_year(text):
+    assert parse_date(text) == date(1990, 4, 5)
+
+
+@pytest.mark.parametrize("text", [
+    "", "05 04 90", "30 02 1990", "05 13 1990", "05 Abc 1990", "1990-04-05", "05041990"])
+def test_unclear_dates_are_not_guessed(text):
+    assert parse_date(text) is None

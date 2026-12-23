@@ -1,4 +1,5 @@
 """Dates and times with the clinic's time zone."""
+import re
 from datetime import date, datetime, time, timedelta, timezone
 
 from meddesk.config import CLINIC_TIME_ZONE
@@ -45,3 +46,21 @@ def age_on(birth_date: date, day: date) -> int:
     """Return the age in full years on a given day."""
     birthday_still_to_come = (day.month, day.day) < (birth_date.month, birth_date.day)
     return day.year - birth_date.year - birthday_still_to_come  # True counts as 1
+
+
+def parse_date(text: str) -> date | None:
+    """Read a typed date: day, month, year. Return None if it is not a date.
+
+    Accepts 05 04 1990, 5/4/1990, 05.04.1990, 05-04-1990 and 05 Apr 1990. The
+    year needs four digits, so that 26 cannot mean both 1926 and 2026.
+    """
+    parts = re.fullmatch(r"(\d{1,2})[ /.-]+(\d{1,2}|[A-Za-z]{3})[ /.-]+([0-9]{4})", text.strip())
+    if not parts:
+        return None
+    day, month, year = parts.groups()
+    if month.title() in MONTHS:
+        month = MONTHS.index(month.title()) + 1
+    try:
+        return date(int(year), int(month), int(day))
+    except ValueError:  # such as 30 February, or an unknown month name
+        return None

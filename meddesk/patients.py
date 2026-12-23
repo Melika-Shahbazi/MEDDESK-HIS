@@ -27,12 +27,48 @@ KNOWN_FIELDS = {"first_name", "last_name", "birth_date", "gender", "doctor_id",
                 "allergy_status", "allergies", *OPTIONAL_FIELDS}
 
 
-def required_text(data: dict, field: str, label: str) -> str:
-    """Return the trimmed value, or explain that it is missing."""
-    value = (data.get(field) or "").strip()
-    if not value:
-        raise ValueError(f"Enter the {label}.")
-    return value
+def allergy_names(data: dict) -> list[str]:
+    """Return the allergies without empty lines or spaces around them."""
+    return [name.strip() for name in data.get("allergies") or [] if name.strip()]
+
+
+def allergy_summary(patient: dict) -> str:
+    """Return the allergies in words. Never empty, and never just "None"."""
+    if patient["allergy_status"] == "recorded":
+        return "Allergies: " + ", ".join(patient["allergies"].splitlines())
+    return ALLERGY_STATUSES[patient["allergy_status"]]
+
+
+def patient_errors(data: dict) -> dict[str, str]:
+    """Check a new patient. Return {field: how to fix it}, empty if all is well.
+
+    A form can show each message next to its field.
+    """
+    errors = {}
+    if not (data.get("first_name") or "").strip():
+        errors["first_name"] = "Enter the first name."
+    if not (data.get("last_name") or "").strip():
+        errors["last_name"] = "Enter the last name."
+
+    birth_date = data.get("birth_date")
+    if not isinstance(birth_date, date):
+        errors["birth_date"] = "Enter the birth date as day, month, year. Example: 05 04 1990."
+    elif birth_date > clinic_today():
+        errors["birth_date"] = "The birth date is in the future. Check the year."
+    elif birth_date.year < 1900:
+        errors["birth_date"] = "The birth date is before 1900. Check the year."
+
+    if data.get("gender") not in GENDERS:
+        errors["gender"] = f"Choose a gender: {', '.join(GENDERS.values())}."
+
+    status, names = data.get("allergy_status", "not_recorded"), allergy_names(data)
+    if status not in ALLERGY_STATUSES:
+        errors["allergies"] = f"Choose one: {', '.join(ALLERGY_STATUSES.values())}."
+    elif status == "recorded" and not names:
+        errors["allergies"] = "Enter at least one allergy, or choose another allergy status."
+    elif status != "recorded" and names:
+        errors["allergies"] = "Allergies are listed, so the status must be 'Allergies recorded'."
+    return errors
 
 
 def add_patient(data: dict, fhir_link: tuple[str, str] | None = None) -> int:
@@ -49,32 +85,17 @@ def add_patient(data: dict, fhir_link: tuple[str, str] | None = None) -> int:
     if unknown:  # a typing mistake in the code must not lose data silently
         raise ValueError(f"Unknown patient fields: {', '.join(sorted(unknown))}")
 
+    errors = patient_errors(data)
+    if errors:
+        raise ValueError(" ".join(errors.values()))
+
     values = {field: (data.get(field) or "").strip() or None for field in OPTIONAL_FIELDS}
-    values["first_name"] = required_text(data, "first_name", "first name")
-    values["last_name"] = required_text(data, "last_name", "last name")
-
-    birth_date = data.get("birth_date")
-    if not isinstance(birth_date, date):
-        raise ValueError("Enter the birth date.")
-    if birth_date > clinic_today():
-        raise ValueError("The birth date is in the future. Check the year.")
-    values["birth_date"] = birth_date.isoformat()
-
-    values["gender"] = data.get("gender")
-    if values["gender"] not in GENDERS:
-        raise ValueError(f"Choose a gender: {', '.join(GENDERS.values())}.")
-
-    status = data.get("allergy_status", "not_recorded")
-    names = [name.strip() for name in data.get("allergies") or [] if name.strip()]
-    if status not in ALLERGY_STATUSES:
-        raise ValueError(f"Choose one: {', '.join(ALLERGY_STATUSES.values())}.")
-    if status == "recorded" and not names:
-        raise ValueError("Enter at least one allergy, or choose another allergy status.")
-    if status != "recorded" and names:
-        raise ValueError("Allergies are listed, so the status must be 'Allergies recorded'.")
-    values["allergy_status"] = status
-    values["allergies"] = "\n".join(names) or None
-
+    values["first_name"] = data["first_name"].strip()
+    values["last_name"] = data["last_name"].strip()
+    values["birth_date"] = data["birth_date"].isoformat()
+    values["gender"] = data["gender"]
+    values["allergy_status"] = data.get("allergy_status", "not_recorded")
+    values["allergies"] = "\n".join(allergy_names(data)) or None
     values["doctor_id"] = data.get("doctor_id")
 
     columns = ", ".join(values)  # fixed names from this file, never user text
