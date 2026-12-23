@@ -1,7 +1,7 @@
 # MedDesk HIS
 
 A small hospital information system for the desktop, built to practice health
-data standards: FHIR R4, DICOM, data reuse and safe patient identification.
+data standards: FHIR R4, HL7 v2, DICOM, data reuse and safe patient identification.
 
 > **Not for clinical use.** This is a portfolio demo. Every patient, doctor and
 > clinic in it is invented.
@@ -23,6 +23,9 @@ data standards: FHIR R4, DICOM, data reuse and safe patient identification.
   the files say. If a scan carries another patient's ID, a warning comes first and
   the images stay hidden until the doctor asks for them.
 - **PDF summary** with the patient and the allergies on every page.
+- **HL7 v2 messages** over MLLP. Reception sends the open patient as an ADT message,
+  and receives ADT and SIU messages in an inbox. An update shows the values before and
+  after. Nothing changes until a person accepts the message.
 - **FHIR R4 client**: search patients on a FHIR server, import one, or send an
   invented one. Problems are explained in plain English.
 - **FHIR export** of patients, allergies and appointments, checked against the
@@ -31,6 +34,8 @@ data standards: FHIR R4, DICOM, data reuse and safe patient identification.
   privacy risk check and a metadata record.
 
 ![A doctor's own patients, with clinical notes](docs/images/doctor.png)
+
+![Inbox: an HL7 message with a new phone number, before and after](docs/images/hl7-inbox.png)
 
 ![CT viewer with a calculated head phantom](docs/images/scan-viewer.png)
 
@@ -66,6 +71,7 @@ Other commands:
 
 ```bash
 python -m pytest                 # run the tests (no internet needed)
+python -m meddesk.demo_hl7       # send 5 invented HL7 messages to the open application
 python -m meddesk.fhir_export    # write FHIR files to data/fhir/
 python -m meddesk.reuse_export   # write the pseudonymized dataset to data/reuse/
 ```
@@ -74,6 +80,12 @@ python -m meddesk.reuse_export   # write the pseudonymized dataset to data/reuse
 |---|---|---|
 | `MEDDESK_DATA` | Folder for the database and exports | `data/` |
 | `MEDDESK_FHIR_SERVER` | Address of the FHIR R4 server | `https://hapi.fhir.org/baseR4` |
+| `MEDDESK_HL7_PORT` | Port where HL7 messages arrive | `2575` |
+| `MEDDESK_HL7_SEND_TO` | Where HL7 messages are sent, as `host:port` | this application |
+
+To try HL7: log in as `reception`, open **HL7 messages**, press **Start receiver**, and run
+`python -m meddesk.demo_hl7` in a second terminal. Two of its messages are wrong on
+purpose, to show the replies AE and AR.
 
 The default FHIR server is a public test server: everyone can read what is sent
 there, and its records come from strangers. Search only for invented names.
@@ -85,6 +97,11 @@ flowchart TD
     UI["Window (PySide6)<br>meddesk/ui"] --> P["Patients, appointments, notes<br>patients.py, appointments.py, notes.py"]
     UI --> IMG["Scans<br>scans.py"]
     IMG --> A
+    UI --> H["HL7 inbox and sending<br>hl7_inbox.py, hl7_messages.py"]
+    H --> P
+    H --> A
+    H <--> M["MLLP connection<br>hl7_network.py"]
+    M <--> O[("Other systems")]
     IMG <--> D[("DICOM files<br>data/scans")]
     UI --> U["Accounts and login<br>users.py"]
     P --> A["Role check and audit log<br>access.py"]
@@ -122,6 +139,11 @@ See [docs/database.md](docs/database.md) for the tables and the reasons behind t
 - **Scans.** Stored numbers are converted to Hounsfield units before the brightness
   is applied. Slices are sorted by their position in the body, not by file name. The
   letters R and L come from the file. The patient ID is checked in every slice.
+- **HL7 replies.** A reply repeats the sender's control ID. AA means understood and
+  saved, AE means wrong content, AR means this kind of message is not accepted. The
+  reply is sent only after the message is in the database.
+- **HL7 identity.** A number counts only together with the system that gave it: number
+  77 of another clinic is another person. Allergies in a message are shown, not copied.
 - **Rules in the database.** Foreign keys and checks refuse wrong data, whichever
   screen sends it. Appointment times include their UTC offset.
 - **Public server, invented data only.** The application sends only patients from
@@ -144,11 +166,15 @@ See [docs/database.md](docs/database.md) for the tables and the reasons behind t
 - The viewer shows gray CT series with one file per slice, and is not for diagnosis.
   It cannot receive scans from a hospital archive (PACS) yet. The demo scans are
   calculated from simple shapes, and were not checked with a DICOM validator.
+- HL7: only the events ADT A01, A04, A08, A28, A31 and SIU S12, versions 2.4 to 2.5.1,
+  UTF-8. An SIU message does not book by itself. MLLP has no encryption and no login, so
+  the receiver accepts messages from this computer only. Not tested with a real
+  hospital system.
 - The schema check covers structure and codes, not every FHIR rule.
 - The privacy risk check looks at two columns only.
 - Not tested with a screen reader, or on Windows and Linux.
 
-**Next:** HL7 v2 messages.
+**Next:** sending and receiving scans (DICOM network), and automatic tests on GitHub.
 
 ## Credits
 
