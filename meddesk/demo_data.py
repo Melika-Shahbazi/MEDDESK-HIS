@@ -91,6 +91,20 @@ def add_doctors(connection) -> list[int]:
     return doctor_ids
 
 
+def demo_contact(number: int, first_name: str, last_name: str) -> dict:
+    """Return the invented contact details of patient number 1, 2, 3..."""
+    return {
+        "phone": f"+00 000 00 00 {number:02}",
+        "email": f"{first_name}.{last_name}@example.com".lower(),
+        "address": f"{number} Example Street",
+        "city": "Demo City",
+        "postcode": "0000",
+        "contact_name": f"Contact {last_name}",
+        "contact_relation": "Relative",
+        "contact_phone": f"+00 000 00 01 {number:02}",
+    }
+
+
 def add_patients(connection, doctor_ids: list[int], chooser: random.Random) -> list[int]:
     """Insert the patients and return their IDs."""
     patient_ids = []
@@ -104,22 +118,19 @@ def add_patients(connection, doctor_ids: list[int], chooser: random.Random) -> l
         else:
             allergy_status, allergy_text = "recorded", "\n".join(allergies)
 
+        values = {
+            "first_name": first_name, "last_name": last_name,
+            "birth_date": birth_date, "gender": gender,
+            "blood_type": chooser.choice(BLOOD_TYPES),
+            "insurance": "Demo Insurance",
+            "doctor_id": chooser.choice(doctor_ids),
+            "allergy_status": allergy_status, "allergies": allergy_text,
+            **demo_contact(number, first_name, last_name),
+        }
+        columns = ", ".join(values)
+        marks = ", ".join(f":{name}" for name in values)
         cursor = connection.execute(
-            """
-            INSERT INTO patient (
-                first_name, last_name, birth_date, gender, blood_type,
-                phone, email, address, city, postcode, insurance,
-                contact_name, contact_relation, contact_phone,
-                doctor_id, allergy_status, allergies
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (first_name, last_name, birth_date, gender, chooser.choice(BLOOD_TYPES),
-             f"+00 000 00 00 {number:02}",
-             f"{first_name}.{last_name}@example.com".lower(),
-             f"{number} Example Street", "Demo City", "0000", "Demo Insurance",
-             f"Contact {last_name}", "Relative", f"+00 000 00 01 {number:02}",
-             chooser.choice(doctor_ids), allergy_status, allergy_text),
-        )
+            f"INSERT INTO patient ({columns}) VALUES ({marks})", values)
         patient_ids.append(cursor.lastrowid)
     return patient_ids
 
@@ -153,12 +164,17 @@ def add_appointments(connection, doctor_ids: list[int], patient_ids: list[int],
 
 
 def is_demo_patient(patient: dict) -> bool:
-    """Return True only for the invented people in the list above.
+    """Return True only for an invented person whose details are all unchanged.
 
-    Only they may be sent to a public server.
+    Only they may be sent to a public server. Someone could have typed a real
+    phone number in a demo patient, so the contact details must match too.
     """
-    invented = {(first, last, birth_date) for first, last, birth_date, *_ in PATIENTS}
-    return (patient["first_name"], patient["last_name"], patient["birth_date"]) in invented
+    for number, (first, last, birth_date, gender, _) in enumerate(PATIENTS, start=1):
+        invented = {"first_name": first, "last_name": last, "birth_date": birth_date,
+                    "gender": gender, **demo_contact(number, first, last)}
+        if all(patient[field] == value for field, value in invented.items()):
+            return True
+    return False
 
 
 def load_demo_data(reset: bool = False) -> bool:
@@ -190,6 +206,7 @@ def main() -> None:
         print(f"Demo data loaded: {database_path()}")
         print(f"{len(DOCTORS)} doctors, {len(PATIENTS)} patients, "
               f"{2 * APPOINTMENTS_PER_PERIOD} appointments. All invented.")
+        print("Next, create the demo accounts: python -m meddesk.demo_users")
     else:
         print("The database already holds data, so nothing was changed.")
         print("To delete it and start again, add --reset.")
