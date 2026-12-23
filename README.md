@@ -1,7 +1,7 @@
 # MedDesk HIS
 
 A small hospital information system for the desktop, built to practice health
-data standards: FHIR R4, data reuse and safe patient identification.
+data standards: FHIR R4, DICOM, data reuse and safe patient identification.
 
 > **Not for clinical use.** This is a portfolio demo. Every patient, doctor and
 > clinic in it is invented.
@@ -19,6 +19,9 @@ data standards: FHIR R4, data reuse and safe patient identification.
 - **Registration, editing and booking**, with each error next to its field. An edit
   shows every change, before and after, and asks for confirmation. A doctor cannot
   be booked twice at the same time. Cancelled appointments stay in the record.
+- **DICOM viewer** for the patient's own doctors: slices, brightness presets and what
+  the files say. If a scan carries another patient's ID, a warning comes first and
+  the images stay hidden until the doctor asks for them.
 - **PDF summary** with the patient and the allergies on every page.
 - **FHIR R4 client**: search patients on a FHIR server, import one, or send an
   invented one. Problems are explained in plain English.
@@ -28,6 +31,10 @@ data standards: FHIR R4, data reuse and safe patient identification.
   privacy risk check and a metadata record.
 
 ![A doctor's own patients, with clinical notes](docs/images/doctor.png)
+
+![CT viewer with a calculated head phantom](docs/images/scan-viewer.png)
+
+![Warning: the scan belongs to another patient](docs/images/scan-warning.png)
 
 ![Audit log, for the admin only](docs/images/audit-log.png)
 
@@ -48,6 +55,7 @@ pip install -r requirements.txt
 
 python -m meddesk.demo_data   # add 20 invented patients
 python -m meddesk.demo_users  # create 4 accounts and show their passwords once
+python -m meddesk.demo_scans  # create 3 invented CT scans
 python -m meddesk             # open the application
 ```
 
@@ -75,6 +83,9 @@ there, and its records come from strangers. Search only for invented names.
 ```mermaid
 flowchart TD
     UI["Window (PySide6)<br>meddesk/ui"] --> P["Patients, appointments, notes<br>patients.py, appointments.py, notes.py"]
+    UI --> S["Scans<br>scans.py"]
+    S --> A
+    S <--> D[("DICOM files<br>data/scans")]
     UI --> U["Accounts and login<br>users.py"]
     P --> A["Role check and audit log<br>access.py"]
     U --> A
@@ -108,6 +119,9 @@ See [docs/database.md](docs/database.md) for the tables and the reasons behind t
   answer never says whether a username exists.
 - **History stays.** The database refuses to change or delete an audit line or a
   clinical note. A correction is a new note.
+- **Scans.** Stored numbers are converted to Hounsfield units before the brightness
+  is applied. Slices are sorted by their position in the body, not by file name. The
+  letters R and L come from the file. The patient ID is checked in every slice.
 - **Rules in the database.** Foreign keys and checks refuse wrong data, whichever
   screen sends it. Appointment times include their UTC offset.
 - **Public server, invented data only.** The application sends only patients from
@@ -127,11 +141,14 @@ See [docs/database.md](docs/database.md) for the tables and the reasons behind t
   draft), checked with the official rules after correcting one broken rule in
   them. I did not check that every code in it, such as the health category,
   exists in the official EU lists. **Compliance is not claimed.**
+- The viewer shows gray CT series with one file per slice, and is not for diagnosis.
+  It cannot receive scans from a hospital archive (PACS) yet. The demo scans are
+  calculated from simple shapes, and were not checked with a DICOM validator.
 - The schema check covers structure and codes, not every FHIR rule.
 - The privacy risk check looks at two columns only.
 - Not tested with a screen reader, or on Windows and Linux.
 
-**Next:** a DICOM viewer linked to the patient, and HL7 v2 messages.
+**Next:** HL7 v2 messages.
 
 ## Credits
 

@@ -9,6 +9,7 @@ doctor 1 ---- n patient          (the patient's usual doctor, optional)
 doctor 1 ---- n appointment
 patient 1 --- n appointment
 patient 1 --- n fhir_link        (the same patient on a FHIR server)
+patient 1 --- n scan             (the images are DICOM files in scans/)
 patient 1 --- n clinical_note n --- 1 doctor
 user 1 ------ n audit_log
 user ---------- one doctor, one patient, or neither (depends on the role)
@@ -22,6 +23,7 @@ failed_login                     (wrong passwords of the last 15 minutes)
 | Start and end times include the UTC offset (Europe/Brussels) | FHIR requires it, and it stays correct when the clocks change |
 | A trigger refuses two appointments of one doctor at the same time | The rule holds even if a screen forgets to check |
 | Triggers refuse to change or delete an audit line or a clinical note | The history cannot be rewritten from the application |
+| Scans stay in files, and the table says whose they are | The patient ID inside the files can differ: the viewer compares both |
 | `audit_log.patient_id` is not a foreign key | An attempt to open a number that does not exist is recorded too |
 | Accounts are disabled, never deleted | The audit log must still say who it was |
 | A user row says which doctor or patient it belongs to | The role decides, and a CHECK keeps role and link consistent |
