@@ -370,3 +370,15 @@ def test_patient_without_appointments(app, people):
         connection.execute("DELETE FROM appointment WHERE patient_id = 1")
     text = shown_text(log_in_as(app, people, "alma").pages.currentWidget())
     assert "You have no appointments coming up." in text and "Nothing yet." in text
+
+
+def test_doctor_gets_the_similar_name_warning_without_the_other_patient(app, people):
+    page = log_in_as(app, people, "ada").patients_page
+    rows = [page.list.item(row) for row in range(page.list.count())]
+    marked = [row for row in rows if "check ID" in row.text()]
+    assert [row.data(Qt.ItemDataRole.UserRole) for row in marked] == [2]
+    page.list.setCurrentItem(marked[0])
+    everything = shown_text(app) + "".join(row.text() + row.toolTip() for row in rows)
+    assert "Demobirk" in everything
+    assert "Demobirch" not in everything  # patient 1, of another doctor
+    assert 1 not in [row.data(Qt.ItemDataRole.UserRole) for row in rows]

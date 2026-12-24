@@ -308,6 +308,20 @@ def look_alikes(patients: list[dict]) -> set[int]:
     return found
 
 
+def similar_name_numbers() -> set[int]:
+    """Return which of the user's own patients have a name like somebody else's.
+
+    The comparison uses all patients in the database: the other person may
+    belong to another doctor. Only numbers the user may already see are
+    returned, so nothing tells who the other person is.
+    """
+    require("check similar names")
+    with closing(connect()) as connection:
+        rows = connection.execute("SELECT patient_id, first_name, last_name FROM patient").fetchall()
+    own = {patient["patient_id"] for patient in search_patients()}
+    return look_alikes([dict(row) for row in rows]) & own
+
+
 def find_same_person(first_name: str, last_name: str, birth_date: date) -> list[int]:
     """Return numbers of patients with the same name and birth date."""
     require("register patient")

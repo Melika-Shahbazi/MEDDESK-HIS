@@ -16,7 +16,7 @@ from meddesk.fhir_transfer import (check_can_send, import_patient, read_from_ser
 from meddesk.notes import add_note, list_notes
 from meddesk.patients import (add_patient, find_same_person, get_patient, link_for_patient,
                               list_patients, patient_for_link, save_fhir_link, search_patients,
-                              update_patient)
+                              similar_name_numbers, update_patient)
 from meddesk.pdf_export import export_patient_pdf
 from meddesk.reuse_export import export_for_reuse
 from meddesk.scans import list_scans, load_scan
@@ -30,6 +30,7 @@ PERSON = {"first_name": "Tara", "last_name": "Demotest",
 CALLS = {
     "get_patient": lambda: get_patient(OTHER),
     "search_patients": search_patients,
+    "similar_name_numbers": similar_name_numbers,
     "list_patients": list_patients,
     "add_patient": lambda: add_patient(PERSON),
     "update_patient": lambda: update_patient(OTHER, PERSON),
@@ -69,12 +70,13 @@ CALLS = {
 ALLOWED = {
     "nobody": set(),
     "reception": {"get_patient", "search_patients", "add_patient", "update_patient",
+                  "similar_name_numbers",
                   "find_same_person", "link_for_patient", "patient_for_link", "save_fhir_link",
                   "list_appointments", "add_appointment", "cancel_appointment", "list_doctors",
                   "export_patient_pdf", "search_server", "read_from_server", "import_patient",
                   "check_can_send", "list_messages", "review", "accept", "reject",
                   "check_can_send_hl7", "send_patient", "last_sent"},
-    "ada": {"search_patients"},   # OTHER is not Ada's patient
+    "ada": {"search_patients", "similar_name_numbers"},  # OTHER is not Ada's patient
     "alma": {"search_patients"},  # OTHER is not Alma
     "admin": {"list_doctors", "list_users", "add_user", "set_active", "reset_password",
               "audit_entries"},
@@ -118,6 +120,20 @@ def test_doctor_sees_own_patients_only(as_user):
         else:
             with pytest.raises(NotAllowed):
                 get_patient(number)
+
+
+def test_similar_name_of_another_doctors_patient_gives_a_warning(as_user):
+    as_user("ada")
+    assert [p["patient_id"] for p in search_patients("Alma")] == [2]  # not patient 1
+    assert 2 in similar_name_numbers()
+
+
+def test_similar_names_tell_nothing_about_the_other_patient(as_user):
+    as_user("ada")
+    # Exactly the doctor's own number: no name, no number of the other patient.
+    assert similar_name_numbers() == {2}
+    with pytest.raises(NotAllowed):
+        get_patient(1)
 
 
 def test_a_booking_gives_access_and_cancelling_it_takes_it_away(as_user):

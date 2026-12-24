@@ -18,8 +18,8 @@ from meddesk.doctors import own_department
 from meddesk.fhir_transfer import check_can_send, send_demo_patient
 from meddesk.hl7_inbox import check_can_send_hl7, last_sent, send_patient
 from meddesk.notes import add_note, list_notes
-from meddesk.patients import (GENDERS, get_patient, link_for_patient, look_alikes,
-                              search_patients)
+from meddesk.patients import (GENDERS, get_patient, link_for_patient, search_patients,
+                              similar_name_numbers)
 from meddesk.pdf_export import export_patient_pdf
 from meddesk.scans import list_scans, load_scan
 from meddesk.ui.background import BackgroundTask
@@ -209,7 +209,7 @@ class PatientsPage(QWidget):
         selected = self.patient["patient_id"] if self.patient else None
         everybody = search_patients()
         patients = search_patients(self.search.text())
-        confusing = look_alikes(everybody)  # also when the search hides the other one
+        confusing = similar_name_numbers()  # compared with all patients, also hidden ones
 
         self.list.blockSignals(True)  # do not react while the list is filled
         self.list.clear()

@@ -13,9 +13,9 @@ from meddesk.database import connect
 PERMISSIONS = {
     "reception": {"read patient", "register patient", "edit patient", "read appointments",
                   "book appointment", "cancel appointment", "save PDF", "use FHIR server", "use HL7",
-                  "list doctors"},
+                  "list doctors", "check similar names"},
     "doctor": {"read patient", "read appointments", "read notes", "write note", "save PDF",
-               "read scans"},
+               "read scans", "check similar names"},
     "patient": {"read patient", "read appointments"},
     "admin": {"manage users", "read audit log", "list doctors"},
 }

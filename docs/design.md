@@ -40,8 +40,9 @@ flowchart TD
 - **The right patient.** Patient numbers are neutral counters. Sending and
   importing ask for confirmation by name. Only a highlighted row can be imported.
 - **Similar names.** Two patients get "Similar name, check ID" when both their names match,
-  nearly match, or sound alike (Soundex). The same warning appears while registering. The
-  idea comes from the [SAFER guide on patient
+  nearly match, or sound alike (Soundex). The same warning appears while registering.
+  Names are compared with all patients. A doctor sees that a similar name exists, but
+  nothing about who it is if that patient is not theirs. The idea comes from the [SAFER guide on patient
   identification](https://healthit.gov/wp-content/uploads/2025/01/Safer-Guide-6.-Patient-Identification-Final.pdf),
   the limits of the rule are my choice.
 - **Permissions in the logic.** Every function checks the role before it reads or
