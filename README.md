@@ -116,3 +116,5 @@ Included files from others:
 (SIL Open Font License), the [FHIR R4 schema](meddesk/standards/README.md) by HL7
 (CC0), and the [HealthDCAT-AP and DCAT-AP shapes](tests/shapes/README.md) by the
 European Union (CC BY 4.0).
+
+Pictures and app icon: made for this project.
